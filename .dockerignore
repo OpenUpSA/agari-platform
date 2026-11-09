@@ -1,0 +1,50 @@
+# Build context for the AGARI platform image.
+# Keep this list small: everything not ignored lands in the image layer.
+
+# --- version control / tooling ---------------------------------------------
+.git
+.gitignore
+.github
+
+# --- python ----------------------------------------------------------------
+.venv
+venv
+.uv
+__pycache__
+**/__pycache__
+*.py[cod]
+*.egg-info
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+coverage.xml
+.tox
+
+# --- django ----------------------------------------------------------------
+*.log
+db.sqlite3
+db.sqlite3-journal
+/staticfiles/
+/media/
+/var/
+
+# --- local configuration and secrets ---------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!deploy/helm/**/*.pem
+
+# --- tests and docs (not needed to run the service) ------------------------
+tests
+docs
+*.md
+!README.md
+
+# --- editors / OS ----------------------------------------------------------
+.idea
+.vscode
+.DS_Store

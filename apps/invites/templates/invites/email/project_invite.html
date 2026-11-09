@@ -1,0 +1,9 @@
+{% extends "invites/email/base.html" %}
+
+{% block heading %}You've been invited to AGARI{% endblock %}
+
+{% block body %}
+      <p>Hello{% if user.name %} {{ user.name }}{% endif %},</p>
+      <p>{% if invited_by %}{{ invited_by }} has invited you{% else %}You have been invited{% endif %} to join the project <strong>{{ resource_name }}</strong>{% if role %} as a <strong>{{ role }}</strong>{% endif %}.</p>
+      <p>This invitation expires on {{ expires_at }}.</p>
+{% endblock %}

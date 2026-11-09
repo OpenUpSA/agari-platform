@@ -1,0 +1,345 @@
+/* The admin JSON viewer (apps.core.widgets.JSONViewerWidget).
+ *
+ * Unfold ships a compiled subset of Tailwind, so utility classes can silently
+ * be missing; the component therefore carries its own rules. Colours come from
+ * the theme variables Unfold injects on :root, with literals as a fallback.
+ * Rules are unlayered on purpose: Tailwind's plain-CSS rules then lose to them
+ * regardless of specificity.
+ */
+
+.json-viewer {
+    --json-viewer-border: var(--color-base-200, #e2e8f0);
+    --json-viewer-surface: var(--color-base-50, #f8fafc);
+    --json-viewer-chip: var(--color-base-100, #f1f5f9);
+    --json-viewer-hover: rgb(15 23 42 / 4%);
+    --json-viewer-text: var(--color-font-default-light, #334155);
+    --json-viewer-strong: var(--color-font-important-light, #0f172a);
+    --json-viewer-subtle: var(--color-font-subtle-light, #64748b);
+    --json-viewer-accent: #0d9488;
+    --json-viewer-accent-soft: rgb(13 148 136 / 10%);
+    --json-viewer-required: #b91c1c;
+    --json-viewer-required-bg: #fee2e2;
+    --json-viewer-string: #0f766e;
+    --json-viewer-number: #b45309;
+    --json-viewer-boolean: #6d28d9;
+
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    color: var(--json-viewer-text);
+}
+
+.dark .json-viewer {
+    --json-viewer-border: var(--color-base-800, #1e293b);
+    --json-viewer-surface: var(--color-base-950, #020617);
+    --json-viewer-chip: var(--color-base-800, #1e293b);
+    --json-viewer-hover: rgb(255 255 255 / 6%);
+    --json-viewer-text: var(--color-font-default-dark, #cbd5e1);
+    --json-viewer-strong: var(--color-font-important-dark, #f1f5f9);
+    --json-viewer-subtle: var(--color-font-subtle-dark, #94a3b8);
+    --json-viewer-accent: #2dd4bf;
+    --json-viewer-accent-soft: rgb(45 212 191 / 14%);
+    --json-viewer-required: #fca5a5;
+    --json-viewer-required-bg: rgb(127 29 29 / 40%);
+    --json-viewer-string: #5eead4;
+    --json-viewer-number: #fcd34d;
+    --json-viewer-boolean: #c4b5fd;
+}
+
+/* Filtering in the viewer's script hides nodes with the `hidden` property,
+ * which plain `display` rules of ours would otherwise override. */
+.json-viewer [hidden] {
+    display: none !important;
+}
+
+/* ---------------------------------------------------------------- toolbar -- */
+
+.json-viewer-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.json-viewer:not(.json-viewer-ready) .json-viewer-toolbar {
+    display: none;
+}
+
+.json-viewer-button {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1875rem 0.5rem;
+    border: 1px solid var(--json-viewer-border);
+    border-radius: 0.375rem;
+    background: var(--json-viewer-surface);
+    color: var(--json-viewer-text);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.json-viewer-button:hover {
+    background: var(--json-viewer-hover);
+    color: var(--json-viewer-strong);
+}
+
+.json-viewer-button:focus-visible,
+.json-viewer-filter:focus-visible {
+    outline: 2px solid var(--json-viewer-accent);
+    outline-offset: 1px;
+}
+
+.json-viewer-button[aria-pressed="true"] {
+    border-color: var(--json-viewer-accent);
+    background: var(--json-viewer-accent-soft);
+    color: var(--json-viewer-strong);
+}
+
+.json-viewer-button [data-json-viewer-label="hide"] {
+    display: none;
+}
+
+.json-viewer-button[aria-pressed="true"] [data-json-viewer-label="hide"] {
+    display: inline;
+}
+
+.json-viewer-button[aria-pressed="true"] [data-json-viewer-label="show"] {
+    display: none;
+}
+
+.json-viewer-filter {
+    flex: 1 1 10rem;
+    min-width: 8rem;
+    max-width: 20rem;
+    padding: 0.1875rem 0.5rem;
+    border: 1px solid var(--json-viewer-border);
+    border-radius: 0.375rem;
+    background: var(--json-viewer-surface);
+    color: var(--json-viewer-text);
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+
+.json-viewer-status {
+    margin-left: auto;
+    color: var(--json-viewer-subtle);
+    font-size: 0.75rem;
+}
+
+.json-viewer-meta,
+.json-viewer-notice {
+    margin: 0;
+    color: var(--json-viewer-subtle);
+    font-size: 0.75rem;
+}
+
+.json-viewer-notice-error {
+    color: var(--json-viewer-required);
+}
+
+/* ------------------------------------------------------------------- tree -- */
+
+.json-viewer-tree {
+    max-height: 38rem;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--json-viewer-border);
+    border-radius: 0.5rem;
+    background: var(--json-viewer-surface);
+    overflow: auto;
+    resize: vertical;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    tab-size: 2;
+}
+
+.json-viewer-node {
+    margin: 0;
+}
+
+.json-viewer-branch > .json-viewer-summary,
+.json-viewer-leaf {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.125rem 0.45rem;
+    padding: 0 0.25rem;
+    border-radius: 0.25rem;
+}
+
+.json-viewer-branch > .json-viewer-summary {
+    cursor: pointer;
+}
+
+.json-viewer-branch > .json-viewer-summary:hover,
+.json-viewer-leaf:hover {
+    background: var(--json-viewer-hover);
+}
+
+.json-viewer-children {
+    margin-left: 0.4375rem;
+    padding-left: 0.6875rem;
+    border-left: 1px dashed var(--json-viewer-border);
+}
+
+.json-viewer-key {
+    color: var(--json-viewer-strong);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.json-viewer-key::after {
+    content: ":";
+    color: var(--json-viewer-subtle);
+    font-weight: 400;
+}
+
+.json-viewer-value,
+.json-viewer-hint {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.json-viewer-value {
+    font-family: inherit;
+}
+
+.json-viewer-value-string {
+    color: var(--json-viewer-string);
+}
+
+.json-viewer-value-number {
+    color: var(--json-viewer-number);
+}
+
+.json-viewer-value-boolean {
+    color: var(--json-viewer-boolean);
+}
+
+.json-viewer-value-null,
+.json-viewer-value-object,
+.json-viewer-value-array {
+    color: var(--json-viewer-subtle);
+}
+
+.json-viewer-type {
+    padding: 0 0.3125rem;
+    border: 1px solid currentcolor;
+    border-radius: 9999px;
+    color: var(--json-viewer-subtle);
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: 0.625rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    line-height: 1.5;
+    text-transform: uppercase;
+}
+
+.json-viewer-type-string {
+    color: var(--json-viewer-string);
+}
+
+.json-viewer-type-number {
+    color: var(--json-viewer-number);
+}
+
+.json-viewer-type-boolean {
+    color: var(--json-viewer-boolean);
+}
+
+.json-viewer-count {
+    color: var(--json-viewer-subtle);
+    font-size: 0.6875rem;
+}
+
+.json-viewer-flag {
+    padding: 0 0.25rem;
+    border-radius: 0.25rem;
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: 0.625rem;
+    letter-spacing: 0.02em;
+    line-height: 1.6;
+    text-transform: uppercase;
+}
+
+.json-viewer-flag-required {
+    background: var(--json-viewer-required-bg);
+    color: var(--json-viewer-required);
+    font-weight: 600;
+}
+
+.json-viewer-flag-optional {
+    background: var(--json-viewer-chip);
+    color: var(--json-viewer-subtle);
+}
+
+.json-viewer-enums {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.1875rem;
+}
+
+.json-viewer-enum {
+    padding: 0 0.25rem;
+    border: 1px solid var(--json-viewer-border);
+    border-radius: 0.25rem;
+    background: var(--json-viewer-chip);
+    color: var(--json-viewer-subtle);
+    font-size: 0.6875rem;
+}
+
+.json-viewer-enum-more {
+    align-self: center;
+    color: var(--json-viewer-subtle);
+    font-size: 0.6875rem;
+}
+
+.json-viewer-hint {
+    color: var(--json-viewer-subtle);
+    font-size: 0.75rem;
+}
+
+/* -------------------------------------------------------------- raw pane -- */
+
+.json-viewer-raw {
+    border: 1px solid var(--json-viewer-border);
+    border-radius: 0.5rem;
+    background: var(--json-viewer-surface);
+}
+
+.json-viewer-raw > summary {
+    padding: 0.375rem 0.625rem;
+    color: var(--json-viewer-subtle);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.json-viewer-raw[open] > summary {
+    border-bottom: 1px solid var(--json-viewer-border);
+}
+
+.json-viewer-raw > textarea {
+    display: block;
+    width: 100%;
+    min-height: 12rem;
+    padding: 0.625rem;
+    border: 0;
+    border-radius: 0 0 0.5rem 0.5rem;
+    background: transparent;
+    color: var(--json-viewer-strong);
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    resize: vertical;
+    tab-size: 2;
+}
+
+.json-viewer-raw > textarea:focus {
+    outline: 2px solid var(--json-viewer-accent);
+    outline-offset: -2px;
+}

@@ -1,0 +1,598 @@
+"""Submission workflows shared by the API views and the background tasks.
+
+Everything that was inline in the legacy handlers and the splitting worker lives
+here so a view is a thin wrapper: look up, branch on the request, call one of
+these functions, render the response. The functions are also what the tests
+exercise directly, without HTTP.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Iterable, Sequence
+from typing import Any
+
+from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from apps.activity.services import log_event
+from apps.core.enums import (
+    ActivityType,
+    FileType,
+    IsolateStatus,
+    OrgRole,
+    ProjectRole,
+    SubmissionStatus,
+)
+from apps.organisations.models import OrganisationMembership
+from apps.projects.models import Project, ProjectMembership
+from apps.search import tasks as search_tasks
+from apps.storage import s3
+from apps.storage.keys import object_key
+from apps.storage.s3 import ObjectStorageError
+
+from .fasta import FastaError, extract_sequence
+from .models import Isolate, Submission, SubmissionFile
+from .schemas import ValidationError as SchemaError
+from .schemas import schema_for_project, validate_row
+from .tsv import TsvParseError, tsv_to_json
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "SequenceError",
+    "can_delete_submission",
+    "delete_file",
+    "file_summary",
+    "get_project",
+    "get_submission",
+    "index_isolates",
+    "is_project_member",
+    "list_submissions",
+    "publish_isolates",
+    "purge_submission",
+    "replace_isolates",
+    "stage_sequence",
+    "store_upload",
+    "submission_detail",
+    "unpublish_isolates",
+    "user_sees_drafts",
+]
+
+#: Statuses that still accept file uploads and deletions (legacy list, verbatim).
+UPLOADABLE_STATUSES = {
+    SubmissionStatus.DRAFT,
+    SubmissionStatus.ERROR,
+    SubmissionStatus.VALIDATING,
+    SubmissionStatus.VALIDATED,
+}
+
+
+class SequenceError(RuntimeError):
+    """A per-isolate sequence could not be extracted or stored."""
+
+
+# ---------------------------------------------------------------------------
+# Lookups and authorisation
+# ---------------------------------------------------------------------------
+def get_project(project_id: Any) -> Project | None:
+    """Resolve a project id, tolerating the legacy non-UUID strings."""
+    try:
+        return Project.objects.select_related("pathogen__schema").filter(pk=project_id).first()
+    except (DjangoValidationError, ValueError, TypeError):
+        return None
+
+
+def get_submission(project: Project, submission_id: Any) -> Submission | None:
+    try:
+        return (
+            Submission.objects.filter(pk=submission_id, project=project)
+            .select_related("project__pathogen__schema")
+            .first()
+        )
+    except (DjangoValidationError, ValueError, TypeError):
+        return None
+
+
+def is_project_member(project: Project, user: Any) -> bool:
+    """Whether ``user`` holds an explicit role on ``project``."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_system_admin", False):
+        return True
+    return ProjectMembership.objects.filter(
+        project=project, user=user, deleted_at__isnull=True
+    ).exists()
+
+
+def is_org_manager(organisation, user: Any) -> bool:
+    if not getattr(user, "is_authenticated", False) or organisation is None:
+        return False
+    if getattr(user, "is_system_admin", False):
+        return True
+    return OrganisationMembership.objects.filter(
+        organisation=organisation,
+        user=user,
+        role__in=[OrgRole.OWNER, OrgRole.ADMIN],
+        deleted_at__isnull=True,
+    ).exists()
+
+
+def user_sees_drafts(project: Project, user: Any) -> bool:
+    """Drafts are internal: only the people who run the project see them.
+
+    The legacy code showed drafts to system admins and project members. Org
+    owners and admins are added here because they already hold
+    ``view_project_submissions`` over every project of their organisation, and
+    hiding a submission from somebody who may edit the project was an accident,
+    not a policy.
+    """
+    return is_project_member(project, user) or is_org_manager(project.organisation, user)
+
+
+def can_delete_submission(submission: Submission, user: Any) -> bool:
+    """Legacy authorisation for ``DELETE``: admin, project admin, org admin, owner."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_system_admin", False):
+        return True
+    project = submission.project
+    if ProjectMembership.objects.filter(
+        project=project, user=user, role=ProjectRole.ADMIN, deleted_at__isnull=True
+    ).exists():
+        return True
+    if is_org_manager(project.organisation, user):
+        return True
+    return submission.user_id == getattr(user, "pk", None)
+
+
+# ---------------------------------------------------------------------------
+# Reads
+# ---------------------------------------------------------------------------
+def list_submissions(project: Project, *, include_drafts: bool):
+    queryset = Submission.objects.for_project(project).with_counts()
+    if not include_drafts:
+        queryset = queryset.exclude(status=SubmissionStatus.DRAFT)
+    return list(queryset)
+
+
+def submission_detail(submission: Submission) -> dict[str, Any]:
+    """One submission with the joins the legacy query performed."""
+    project = submission.project
+    pathogen = getattr(project, "pathogen", None)
+    return {
+        "submission": {
+            "id": str(submission.pk),
+            "project_id": str(submission.project_id),
+            "submission_name": submission.submission_name,
+            "status": submission.status,
+            "error": submission.error,
+            "user_id": str(submission.user_id) if submission.user_id else None,
+            "created_at": submission.created_at,
+            "updated_at": submission.updated_at,
+            "project_name": project.name,
+            "pathogend_id": str(pathogen.pk) if pathogen else None,
+            "pathogen_name": pathogen.name if pathogen else None,
+            "file_count": submission.files.count(),
+        },
+        "files": [file_summary(file) for file in submission.files.all().order_by("filename")],
+    }
+
+
+def file_summary(file: SubmissionFile) -> dict[str, Any]:
+    """The file columns the legacy endpoints returned (plus the split metadata)."""
+    return {
+        "id": str(file.pk),
+        "submission_id": str(file.submission_id),
+        "isolate_id": str(file.isolate_id) if file.isolate_id else None,
+        "filename": file.filename,
+        "file_type": file.file_type,
+        "object_id": str(file.object_id) if file.object_id else None,
+        "file_size": file.file_size,
+        "md5_hash": file.md5_hash,
+        "is_split": file.is_split,
+        "parent_file_id": str(file.parent_file_id) if file.parent_file_id else None,
+        "created_at": file.created_at,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Elasticsearch (best effort: the database is the source of truth)
+# ---------------------------------------------------------------------------
+def index_isolates(isolates: Iterable[Isolate]) -> bool:
+    """Index isolates through the search task layer.
+
+    The legacy app used Elasticsearch as a write-through cache; if it was down,
+    validation failed halfway. Here indexing is best effort and
+    ``POST /search/reindex`` repairs whatever was missed, so a search outage
+    cannot block an upload. Returns whether every isolate was indexed.
+    """
+    isolate_ids = [isolate.pk for isolate in isolates]
+    if not isolate_ids:
+        return True
+    return search_tasks.index_isolates_now(isolate_ids) == len(isolate_ids)
+
+
+def delete_isolate_documents(isolate_ids: Sequence[Any]) -> None:
+    search_tasks.delete_isolate_documents_now(isolate_ids)
+
+
+def delete_submission_documents(submission_id: Any) -> None:
+    search_tasks.delete_submission_documents_now(submission_id)
+
+
+# ---------------------------------------------------------------------------
+# Object storage
+# ---------------------------------------------------------------------------
+def _delete_object(object_id: Any) -> None:
+    if not object_id:
+        return
+    try:
+        s3.delete_object(object_key(object_id))
+    except ObjectStorageError as exc:
+        logger.warning("Could not delete object %s: %s", object_id, exc)
+
+
+def store_upload(submission: Submission, *, filename: str, file_type: str, uploaded_file):
+    """Store one uploaded file, returning ``(record, created)``.
+
+    ``created`` is ``False`` for the duplicate case, which the legacy endpoint
+    answered with 200 and a "skipping upload" message.
+    """
+    md5_hash, size = s3.md5_of_file(uploaded_file)
+
+    duplicate = SubmissionFile.objects.filter(
+        submission=submission, filename=filename, md5_hash=md5_hash
+    ).first()
+    if duplicate is not None:
+        logger.info(
+            "Duplicate file upload skipped: %s (md5 %s) for submission %s",
+            filename,
+            md5_hash,
+            submission.pk,
+        )
+        return duplicate, False
+
+    object_id = uuid.uuid4()
+    s3.put_object(object_id, uploaded_file, content_type="application/octet-stream")
+
+    record = SubmissionFile.objects.create(
+        submission=submission,
+        filename=filename,
+        file_type=file_type,
+        object_id=object_id,
+        file_size=size,
+        md5_hash=md5_hash,
+    )
+    return record, True
+
+
+def delete_file(file: SubmissionFile) -> None:
+    _delete_object(file.object_id)
+    file.delete()
+
+
+def delete_storage_object(object_id: Any) -> None:
+    """Public alias used by the views for isolate payloads."""
+    _delete_object(object_id)
+
+
+# ---------------------------------------------------------------------------
+# Sequence extraction (the old splitting worker)
+# ---------------------------------------------------------------------------
+def _load_isolate_data(isolate: Isolate) -> dict:
+    data = isolate.isolate_data or {}
+    if isinstance(data, str):
+        import json
+
+        try:
+            data = json.loads(data)
+        except ValueError:
+            data = {}
+    return data or {}
+
+
+def _fasta_file_record(submission: Submission, filename: str) -> SubmissionFile | None:
+    return (
+        SubmissionFile.objects.filter(
+            submission=submission, filename=filename, file_type=FileType.FASTA
+        )
+        .order_by("-created_at")
+        .first()
+    )
+
+
+def stage_sequence(isolate: Isolate, *, split_on_fasta_headers: bool = True) -> uuid.UUID:
+    """Make sure an isolate has sequence data, returning its object id.
+
+    Straight port of ``check_for_sequence_data``:
+
+    * an isolate that already has an object id is left alone;
+    * without ``split_on_fasta_headers`` the isolate points at the whole
+      uploaded FASTA file;
+    * otherwise the named record is pulled out of that file and stored as its
+      own ``isolate_sequence_<uuid>.fasta`` object.
+
+    Raises :class:`SequenceError` with the legacy message on any failure.
+    """
+    if isolate.object_id and s3.object_exists(isolate.object_id):
+        return isolate.object_id
+
+    data = _load_isolate_data(isolate)
+    fasta_file = data.get("fasta_file_name", "") or ""
+    fasta_header = data.get("fasta_header_name", "") or ""
+    sample_id = data.get("isolate_id", "") or isolate.isolate_id
+
+    if not fasta_file:
+        raise SequenceError("Missing FASTA file name in isolate data")
+
+    file_record = _fasta_file_record(isolate.submission, fasta_file)
+    if file_record is None or file_record.object_id is None:
+        raise SequenceError(f"FASTA file '{fasta_file}' not found in submission_files")
+
+    if not split_on_fasta_headers:
+        return file_record.object_id
+
+    try:
+        content = s3.get_object_bytes(file_record.object_id).decode("utf-8")
+    except (ObjectStorageError, UnicodeDecodeError) as exc:
+        raise SequenceError(f"Error loading FASTA file from storage: {exc}") from exc
+
+    try:
+        sequence = extract_sequence(
+            content, fasta_header, isolate_id=str(sample_id), file_name=fasta_file
+        )
+    except FastaError as exc:
+        raise SequenceError(str(exc)) from exc
+
+    return _save_sequence(
+        sequence,
+        submission=isolate.submission,
+        isolate=isolate,
+        parent_file=file_record,
+    )
+
+
+def _save_sequence(
+    sequence: str,
+    *,
+    submission: Submission,
+    isolate: Isolate,
+    parent_file: SubmissionFile | None = None,
+) -> uuid.UUID:
+    """Store an extracted sequence as a file and point the isolate at it."""
+    content = sequence.strip()
+    if not content:
+        raise SequenceError("No sequence data found")
+    if not content.startswith(">"):
+        raise SequenceError("Sequence data is not in valid FASTA format")
+
+    payload = content.encode("utf-8")
+    object_id = uuid.uuid4()
+    s3.put_object(object_id, payload, content_type="text/plain")
+
+    SubmissionFile.objects.create(
+        submission=submission,
+        isolate=isolate,
+        filename=f"isolate_sequence_{object_id}.fasta",
+        file_type=FileType.FASTA,
+        object_id=object_id,
+        file_size=len(payload),
+        is_split=True,
+        parent_file=parent_file,
+    )
+
+    isolate.object_id = object_id
+    isolate.save(update_fields=["object_id", "updated_at"])
+    return object_id
+
+
+# ---------------------------------------------------------------------------
+# Validation of one submission
+# ---------------------------------------------------------------------------
+def replace_isolates(
+    submission: Submission,
+    *,
+    rows: list[dict[str, Any]],
+    split_on_fasta_headers: bool,
+    schema: dict,
+) -> dict[str, Any]:
+    """Rebuild the isolate set of a submission from parsed TSV rows.
+
+    Mirrors the legacy order of operations: drop the previous isolates from the
+    index and the bucket, insert the new rows, validate them against the schema,
+    index the valid ones, then decide the submission status.
+    """
+    submission_id = submission.pk
+
+    previous = list(Isolate.objects.filter(submission_id=submission_id).only("id", "object_id"))
+    delete_isolate_documents([isolate.pk for isolate in previous])
+    for isolate in previous:
+        if split_on_fasta_headers and isolate.object_id:
+            _delete_object(isolate.object_id)
+            SubmissionFile.objects.filter(object_id=isolate.object_id).delete()
+    Isolate.objects.filter(submission_id=submission_id).delete()
+
+    created: list[Isolate] = []
+    for index, row in enumerate(rows):
+        isolate_id = row.get("isolate_id") or ""
+        if isolate_id and not settings.ALLOW_DUPLICATE_ISOLATE_IDS:
+            duplicate = Isolate.objects.filter(isolate_data__isolate_id=isolate_id).exists()
+            if duplicate:
+                created.append(
+                    Isolate.objects.create(
+                        submission=submission,
+                        isolate_data=row,
+                        tsv_row=index + 1,
+                        status=IsolateStatus.ERROR,
+                        error=f"Isolate ID '{isolate_id}' already exists in the database",
+                    )
+                )
+                logger.info("Duplicate isolate_id found: %s (row %s)", isolate_id, index + 1)
+                continue
+        created.append(
+            Isolate.objects.create(
+                submission=submission,
+                isolate_data=row,
+                tsv_row=index + 1,
+                isolate_id=isolate_id,
+            )
+        )
+
+    to_index: list[Isolate] = []
+    for isolate in created:
+        is_valid, errors = validate_row(isolate.isolate_data or {}, isolate.tsv_row or 0, schema)
+        if not is_valid:
+            isolate.error = errors
+            isolate.status = IsolateStatus.ERROR
+            isolate.save(update_fields=["error", "status", "updated_at"])
+        else:
+            isolate.status = IsolateStatus.VALIDATED
+            isolate.save(update_fields=["status", "updated_at"])
+            to_index.append(isolate)
+
+    if to_index:
+        index_isolates(to_index)
+
+    schema_errors = [isolate for isolate in created if isolate.status == IsolateStatus.ERROR]
+    validated = [isolate for isolate in created if isolate.status == IsolateStatus.VALIDATED]
+
+    if schema_errors:
+        submission.status = SubmissionStatus.ERROR
+    elif validated:
+        submission.status = SubmissionStatus.VALIDATING
+    else:
+        submission.status = SubmissionStatus.ERROR
+    submission.save(update_fields=["status", "updated_at"])
+
+    if validated:
+        from .tasks import validate_sequences
+
+        validate_sequences.enqueue(
+            str(submission_id),
+            [str(isolate.pk) for isolate in validated],
+            split_on_fasta_headers,
+        )
+        logger.info(
+            "Queued sequence validation for submission %s (%s isolates)",
+            submission_id,
+            len(validated),
+        )
+
+    payload = {
+        "total_isolates": len(created),
+        "schema_errors": len(schema_errors),
+        "validated_isolates": len(validated),
+        "validation_errors": [isolate.error for isolate in schema_errors],
+    }
+    log_event(
+        ActivityType.SUBMISSION_VALIDATED,
+        submission_id,
+        {
+            "total_isolates": len(created),
+            "schema_errors": len(schema_errors),
+            "validated_isolates": len(created) - len(schema_errors),
+        },
+    )
+    return payload
+
+
+def parse_tsv(submission: Submission, content: str) -> list[dict[str, Any]]:
+    """Parse TSV text against the project's pathogen schema."""
+    try:
+        schema = schema_for_project(submission.project)
+    except SchemaError as exc:
+        raise TsvParseError(str(exc)) from exc
+    return tsv_to_json(content, schema)
+
+
+# ---------------------------------------------------------------------------
+# Publish / unpublish
+# ---------------------------------------------------------------------------
+_PUBLISH_READY = {
+    "status": IsolateStatus.VALIDATED,
+    "error__isnull": True,
+    "seq_error__isnull": True,
+    "object_id__isnull": False,
+}
+
+
+def publish_readiness(submission: Submission) -> tuple[int, int]:
+    """``(ready, total)`` for the publish guard."""
+    isolates = Isolate.objects.filter(submission_id=submission.pk)
+    total = isolates.count()
+    ready = isolates.filter(**_PUBLISH_READY).count()
+    return ready, total
+
+
+def publish_isolates(submission: Submission) -> int:
+    isolates = Isolate.objects.filter(submission_id=submission.pk, **_PUBLISH_READY)
+    count = isolates.count()
+    with transaction.atomic():
+        isolates.update(status=IsolateStatus.PUBLISHED, updated_at=timezone.now())
+        submission.status = SubmissionStatus.PUBLISHED
+        submission.save(update_fields=["status", "updated_at"])
+
+    index_isolates(
+        Isolate.objects.filter(
+            submission_id=submission.pk, status=IsolateStatus.PUBLISHED
+        ).select_related("submission__project")
+    )
+    log_event(
+        ActivityType.SUBMISSION_PUBLISHED,
+        submission.pk,
+        {"published_isolates": count},
+    )
+    return count
+
+
+def unpublish_isolates(submission: Submission) -> int:
+    reverted = Isolate.objects.filter(submission_id=submission.pk, status=IsolateStatus.PUBLISHED)
+    count = reverted.count()
+    with transaction.atomic():
+        reverted.update(status=IsolateStatus.VALIDATED, updated_at=timezone.now())
+        submission.status = SubmissionStatus.VALIDATED
+        submission.save(update_fields=["status", "updated_at"])
+
+    index_isolates(
+        Isolate.objects.filter(
+            submission_id=submission.pk, status=IsolateStatus.VALIDATED
+        ).select_related("submission__project")
+    )
+    log_event(
+        ActivityType.SUBMISSION_UNPUBLISHED,
+        submission.pk,
+        {"unpublished_isolates": count},
+    )
+    return count
+
+
+# ---------------------------------------------------------------------------
+# Deletion
+# ---------------------------------------------------------------------------
+def purge_submission(submission: Submission) -> None:
+    """Hard delete, exactly as the legacy ``DELETE`` handler did."""
+    submission_id = submission.pk
+    object_ids = list(
+        SubmissionFile.objects.filter(submission_id=submission_id).values_list(
+            "object_id", flat=True
+        )
+    )
+    isolate_object_ids = list(
+        Isolate.objects.filter(submission_id=submission_id)
+        .exclude(object_id__isnull=True)
+        .values_list("object_id", flat=True)
+    )
+
+    delete_submission_documents(submission_id)
+
+    with transaction.atomic():
+        Isolate.objects.filter(submission_id=submission_id).delete()
+        SubmissionFile.objects.filter(submission_id=submission_id).delete()
+        Submission.objects.filter(pk=submission_id).delete()
+
+    for object_id in {*object_ids, *isolate_object_ids}:
+        _delete_object(object_id)

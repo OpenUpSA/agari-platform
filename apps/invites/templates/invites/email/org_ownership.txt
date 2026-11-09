@@ -1,0 +1,10 @@
+Hello{% if user.name %} {{ user.name }}{% endif %},
+
+You have been invited to take over ownership of the organisation "{{ resource_name }}" on AGARI.
+
+Accepting transfers the owner role to you; the previous owner keeps administrative access.
+
+Accept the invitation here:
+{{ link }}
+
+This invitation expires on {{ expires_at }}.

@@ -1,0 +1,261 @@
+"""Search endpoints.
+
+``POST /search/`` is a deliberate pass-through: the client sends an Elasticsearch
+query body and gets Elasticsearch's own JSON back, with one addition — an access
+filter that is *appended* to whatever the client asked for, so a caller cannot
+widen their own visibility. The legacy handler did the same, with
+``keycloak_auth.get_user_projects()``; here it is
+:func:`apps.core.rbac.accessible_project_ids`.
+
+Everything else (``highlight``, ``sort``, ``from``, ``size``, ``aggs``) is the
+caller's business and passes through untouched.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from django.conf import settings
+from rest_framework import status
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.core.drf import AgariPermissionMixin
+from apps.core.rbac import accessible_project_ids
+from apps.submissions.models import Isolate
+
+from .backend import SearchUnavailable, get_backend
+from .tasks import BULK_SIZE
+
+logger = logging.getLogger(__name__)
+
+#: Visibility values that are readable without a project role.
+OPEN_VISIBILITIES = ["public", "semi-private"]
+
+DEFAULT_BATCH_SIZE = 500
+MAX_BATCH_SIZE = 2000
+
+
+def access_filter(user) -> dict[str, Any]:
+    """The filter appended to every search query.
+
+    Fails closed for an anonymous caller: they see the open visibilities only,
+    exactly like a signed-in user with no project roles.
+    """
+    project_ids = accessible_project_ids(user) if user is not None else []
+    open_terms = {"terms": {"visibility": OPEN_VISIBILITIES}}
+    if not project_ids:
+        return open_terms
+    return {
+        "bool": {
+            "should": [{"terms": {"project_id": project_ids}}, open_terms],
+            "minimum_should_match": 1,
+        }
+    }
+
+
+def apply_access_filter(query_body: dict[str, Any], user) -> dict[str, Any]:
+    """Return ``query_body`` with the access filter merged into its query.
+
+    Three cases, matching the legacy service:
+
+    * a ``bool`` query already exists → the filter joins its ``filter`` list;
+    * some other query exists → it becomes ``bool.must`` next to the filter;
+    * no query at all → the filter *is* the query.
+    """
+    body = dict(query_body)
+    user_query = body.get("query")
+
+    if isinstance(user_query, dict) and isinstance(user_query.get("bool"), dict):
+        bool_query = dict(user_query["bool"])
+        filters = bool_query.get("filter")
+        if isinstance(filters, list):
+            bool_query["filter"] = [*filters, access_filter(user)]
+        elif filters is None:
+            bool_query["filter"] = [access_filter(user)]
+        else:
+            bool_query["filter"] = [filters, access_filter(user)]
+        body["query"] = {"bool": bool_query}
+    elif user_query:
+        body["query"] = {"bool": {"must": user_query, "filter": access_filter(user)}}
+    else:
+        body["query"] = access_filter(user)
+    return body
+
+
+class SearchView(AgariPermissionMixin, APIView):
+    """``POST /search/`` — query the isolate index."""
+
+    authentication_required = True
+
+    def post(self, request: Request) -> Response:
+        data = request.data
+        if not data:
+            return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # ``.keyword`` is an Elasticsearch analyser suffix the client used to send
+        # because the legacy mapping had text fields. The index is dynamic, so the
+        # suffix is stripped — kept verbatim from the legacy handler, including the
+        # round-trip through a JSON string.
+        try:
+            data = json.loads(json.dumps(data).replace(".keyword", ""))
+        except (TypeError, ValueError):
+            return Response({"error": "Invalid query body"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not isinstance(data, dict):
+            return Response({"error": "Invalid query body"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            body = apply_access_filter(data, request.user)
+            results = get_backend().search(body)
+        except SearchUnavailable as exc:
+            logger.warning("Search unavailable: %s", exc)
+            return Response(
+                {"error": f"Search error: {exc}"}, status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+        except Exception as exc:
+            logger.exception("Error searching samples")
+            return Response(
+                {"error": f"Search error: {exc}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        return Response(results)
+
+
+class ReindexView(AgariPermissionMixin, APIView):
+    """``POST /search/reindex`` — rebuild the index one batch at a time.
+
+    Paged rather than one long request so an operator (or the ``reindex.py``
+    client) can watch progress and resume: pass the ``next_offset`` back in.
+    """
+
+    agari_permission = "system_admin_access"
+
+    def post(self, request: Request) -> Response:
+        try:
+            batch_size = min(int(request.GET.get("batch_size", DEFAULT_BATCH_SIZE)), MAX_BATCH_SIZE)
+            offset = int(request.GET.get("offset", 0))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": "Invalid batch_size or offset parameter"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if batch_size < 1 or offset < 0:
+            return Response(
+                {"error": "Invalid batch_size or offset parameter"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            return Response(self._reindex_batch(batch_size, offset))
+        except SearchUnavailable as exc:
+            return Response(
+                {"error": f"Reindexing error: {exc}"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except Exception as exc:
+            logger.exception("Error during reindexing")
+            return Response(
+                {"error": f"Reindexing error: {exc}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def _queryset(self):
+        # Same join as the legacy SQL: isolates of submissions of live projects.
+        return Isolate.objects.filter(
+            deleted_at__isnull=True,
+            submission__project__deleted_at__isnull=True,
+        ).order_by("pk")
+
+    def _reindex_batch(self, batch_size: int, offset: int) -> dict[str, Any]:
+        backend = get_backend()
+        backend.require_available()
+        queryset = self._queryset()
+        total = queryset.count()
+        batch = list(
+            queryset.select_related(
+                "submission", "submission__project", "submission__project__pathogen"
+            )[offset : offset + batch_size]
+        )
+
+        # One existence check for the whole batch (``terms`` on the document id)
+        # instead of the legacy per-isolate search request.
+        already_indexed = self._indexed_ids([str(isolate.pk) for isolate in batch])
+
+        from .backend import isolate_document
+
+        documents = [
+            isolate_document(isolate) for isolate in batch if str(isolate.pk) not in already_indexed
+        ]
+        indexed = backend.index_isolates(documents) if documents else True
+
+        failures = []
+        if not indexed:
+            failures = [
+                {
+                    "isolate_id": str(isolate.pk),
+                    "error": "Failed to index isolate in Elasticsearch",
+                }
+                for isolate in batch
+            ]
+
+        reindexed = len(documents) if indexed else 0
+        next_offset = offset + batch_size
+        has_more = next_offset < total
+        return {
+            "message": f"Batch completed. {reindexed} isolates reindexed.",
+            "processed": len(batch),
+            "reindexed": reindexed,
+            "progress": {
+                "current_offset": offset,
+                "next_offset": next_offset if has_more else None,
+                "total": total,
+                "completed": min(next_offset, total),
+                "percent": round(min(next_offset, total) / total * 100, 2) if total else 100.0,
+            },
+            "has_more": has_more,
+            "failures": failures,
+        }
+
+    def _indexed_ids(self, isolate_ids: list[str]) -> set[str]:
+        if not isolate_ids:
+            return set()
+        try:
+            response = get_backend().client.search(
+                index=settings.ELASTICSEARCH_INDEX,
+                query={"terms": {"id": isolate_ids}},
+                size=len(isolate_ids),
+                _source=False,
+            )
+        except Exception as exc:
+            logger.warning("Could not check which isolates are already indexed: %s", exc)
+            return set()
+        return {hit["_id"] for hit in response.get("hits", {}).get("hits", [])}
+
+
+class ReindexSingleView(AgariPermissionMixin, APIView):
+    """``POST /search/reindex/<submission_id>`` — reindex one submission."""
+
+    agari_permission = "system_admin_access"
+
+    def post(self, request: Request, submission_id: str) -> Response:
+        from .tasks import index_isolates_now
+
+        isolate_ids = list(
+            Isolate.objects.filter(
+                submission_id=submission_id, deleted_at__isnull=True
+            ).values_list("pk", flat=True)
+        )
+        indexed = index_isolates_now(isolate_ids)
+        return Response(
+            {
+                "message": f"Reindexed {indexed} isolates of submission {submission_id}.",
+                "submission_id": str(submission_id),
+                "isolates": len(isolate_ids),
+                "reindexed": indexed,
+                "batch_size": BULK_SIZE,
+            }
+        )

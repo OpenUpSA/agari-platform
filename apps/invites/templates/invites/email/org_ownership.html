@@ -1,0 +1,10 @@
+{% extends "invites/email/base.html" %}
+
+{% block heading %}Become the owner of this organisation{% endblock %}
+
+{% block body %}
+      <p>Hello{% if user.name %} {{ user.name }}{% endif %},</p>
+      <p>You have been invited to take over ownership of the organisation <strong>{{ resource_name }}</strong> on AGARI.</p>
+      <p>Accepting transfers the <em>owner</em> role to you; the previous owner keeps administrative access.</p>
+      <p>This invitation expires on {{ expires_at }}.</p>
+{% endblock %}

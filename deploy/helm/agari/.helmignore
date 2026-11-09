@@ -1,0 +1,12 @@
+# Patterns to ignore when packaging the chart (helm package/lint).
+.DS_Store
+.git/
+.gitignore
+*.swp
+*.bak
+*.tmp
+*.tgz
+*.orig
+# Local overrides: never ship somebody's cluster specifics.
+values.local.yaml
+*-values.yaml

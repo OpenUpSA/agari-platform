@@ -1,0 +1,18 @@
+apiVersion: v2
+name: agari
+description: |
+  AGARI platform API — Django + Unfold admin + REST API. Replaces the legacy
+  agari-folio (Flask) application and Keycloak, and talks to the existing
+  Elasticsearch, MinIO and worker infrastructure.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - agari
+  - django
+  - bioinformatics
+home: https://github.com/agari
+maintainers:
+  - name: AGARI
+annotations:
+  category: Application

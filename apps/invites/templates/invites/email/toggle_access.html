@@ -1,0 +1,10 @@
+{% extends "invites/email/base.html" %}
+
+{% block heading %}Regarding your AGARI account{% endblock %}
+
+{% block body %}
+      <p>Hello{% if user.name %} {{ user.name }}{% endif %},</p>
+      <p>Access to your AGARI account has been <strong>{{ toggle_status }}</strong>.</p>
+{% endblock %}
+
+{% block action %}{% endblock %}

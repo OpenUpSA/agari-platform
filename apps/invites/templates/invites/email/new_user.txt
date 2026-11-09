@@ -1,0 +1,8 @@
+Hello,
+
+An AGARI account has been prepared for you on behalf of the organisation "{{ resource_name }}"{% if role %} as a {{ role }}{% endif %}.
+
+Use the link below to sign in for the first time:
+{{ link }}
+
+This invitation expires on {{ expires_at }}.

@@ -1,0 +1,388 @@
+"""Account and authentication endpoints.
+
+Every path here existed in the legacy Flask service with the same method,
+request body and response shape, except where marked *additive*.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.contrib.auth import get_user_model
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.permissions import AllowAny
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+
+from apps.core.drf import AgariPermissionMixin
+from apps.core.enums import Role
+from apps.core.rbac import PermissionEngine, roles_for
+
+from .serializers import (
+    AdminUserUpdateSerializer,
+    AgariTokenObtainPairSerializer,
+    PasswordChangeSerializer,
+    RefreshTokenSerializer,
+    SelfProfileUpdateSerializer,
+    UserCreateSerializer,
+    UserSerializer,
+    whoami_payload,
+)
+from .tokens import (
+    AgariRefreshToken,
+    build_id_token,
+    build_user_claims,
+    keycloak_token_payload,
+)
+
+User = get_user_model()
+
+
+# ---------------------------------------------------------------------------
+# /info/*
+# ---------------------------------------------------------------------------
+
+
+class WhoAmIView(AgariPermissionMixin, APIView):
+    """``GET /info/whoami``."""
+
+    authentication_required = True
+
+    def get(self, request: Request) -> Response:
+        return Response(whoami_payload(request.user))
+
+
+class UserIDByEmailView(AgariPermissionMixin, APIView):
+    """``POST /info/userid`` — resolve an email to a user id. Public, as before."""
+
+    #: Public: the login screen resolves an email to an id before authenticating.
+    public = True
+    authentication_classes: list[Any] = []
+    permission_classes = [AllowAny]
+
+    def post(self, request: Request) -> Response:
+        data = request.data or {}
+        if not data:
+            return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
+
+        email = data.get("email")
+        if not email:
+            return Response({"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = User.all_objects.filter(email__iexact=email).first()
+        if (
+            user is None
+            # Machine accounts are not people and must not be discoverable.
+            or user.is_service_account
+            or not user.is_active
+            or user.deleted_at is not None
+        ):
+            return Response(
+                {"error": f'User with email "{email}" not found'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response({"user_id": str(user.pk)})
+
+
+# ---------------------------------------------------------------------------
+# /users/*
+# ---------------------------------------------------------------------------
+
+
+class TokenObtainPairView(APIView):
+    """``POST /users/token`` — direct login (email + password).
+
+    *Additive*: the legacy app delegated this to Keycloak's token endpoint. The
+    OIDC equivalent is ``POST /protocol/openid-connect/token``; this route answers
+    with the same body so a client can use either.
+    """
+
+    #: Public: this *is* the login.
+    public = True
+    authentication_classes: list[Any] = []
+    permission_classes = [AllowAny]
+
+    def post(self, request: Request) -> Response:
+        serializer = AgariTokenObtainPairSerializer(data=request.data, context={"request": request})
+        if not serializer.is_valid():
+            return Response(
+                {"error": "Invalid credentials", "errors": serializer.errors},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        user = serializer.user
+        data = serializer.validated_data
+        payload = keycloak_token_payload(
+            {
+                **build_user_claims(user),
+                "access_token": data["access"],
+                "refresh_token": data["refresh"],
+                "id_token": build_id_token(user),
+                "jti": str(AgariRefreshToken(data["refresh"]).get("jti", "")),
+            }
+        )
+        payload["user_id"] = str(user.pk)
+        payload["user"] = whoami_payload(user)
+        return Response(payload)
+
+
+class TokenRefreshView(AgariPermissionMixin, APIView):
+    """``POST /users/refresh-token`` — body ``{"refresh_token": "..."}``."""
+
+    #: Public: authority is the refresh token itself.
+    public = True
+    authentication_classes: list[Any] = []
+    permission_classes = [AllowAny]
+
+    def post(self, request: Request) -> Response:
+        serializer = RefreshTokenSerializer(data=request.data or {})
+        if not serializer.is_valid():
+            return Response(
+                {"error": "refresh_token is required"}, status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            refresh = AgariRefreshToken(serializer.validated_data["refresh_token"])
+        except (TokenError, InvalidToken):
+            return Response(
+                {"error": "Failed to refresh token. Token may be expired or invalid."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        access = refresh.access_token
+        data = {
+            "access_token": str(access),
+            "refresh_token": str(refresh),
+            "expires_in": int(access.lifetime.total_seconds()),
+            "refresh_expires_in": int(refresh.lifetime.total_seconds()),
+            "token_type": "Bearer",
+        }
+        user_id = refresh.get("sub")
+        if user_id:
+            data["user_id"] = user_id
+        return Response(data)
+
+
+class UserListCreateView(AgariPermissionMixin, APIView):
+    """``GET /users/`` and ``POST /users/``."""
+
+    agari_permissions = {"GET": "system_admin_access", "POST": "create_user"}
+
+    def get(self, request: Request) -> Response:
+        queryset = User.objects.filter(is_service_account=False).prefetch_related(
+            "groups", "organisation_memberships"
+        )
+        search = request.GET.get("search")
+        if search:
+            from django.db.models import Q
+
+            queryset = queryset.filter(
+                Q(email__icontains=search)
+                | Q(name__icontains=search)
+                | Q(surname__icontains=search)
+            )
+        include_inactive = request.GET.get("include_inactive") in {"1", "true", "True"}
+        if not include_inactive:
+            queryset = queryset.filter(is_active=True)
+        return Response(UserSerializer(queryset.order_by("email"), many=True).data)
+
+    def post(self, request: Request) -> Response:
+        serializer = UserCreateSerializer(data=request.data or {})
+        if not serializer.is_valid():
+            first_error = next(iter(serializer.errors.values()))[0]
+            return Response({"error": str(first_error)}, status=status.HTTP_400_BAD_REQUEST)
+
+        from apps.invites.services import issue_login_link
+
+        payload, http_status = issue_login_link(**serializer.validated_data)
+        return Response(payload, status=http_status)
+
+
+class UserDetailView(AgariPermissionMixin, APIView):
+    """``GET``/``PUT``/``POST``/``DELETE`` on ``/users/<user_id>``.
+
+    ``GET`` allows self-view; the other verbs need ``manage_users``.
+    """
+
+    authentication_required = True
+
+    def _target(self, user_id: str):
+        return get_object_or_404(User.all_objects, pk=user_id)
+
+    def get(self, request: Request, user_id: str) -> Response:
+        target = self._target(user_id)
+        if str(target.pk) != str(request.user.pk):
+            self.enforce_permission(request, target, permission="view_users")
+        return Response(UserSerializer(target).data)
+
+    def put(self, request: Request, user_id: str) -> Response:
+        target = self._target(user_id)
+        is_self = str(target.pk) == str(request.user.pk)
+
+        if is_self:
+            serializer = SelfProfileUpdateSerializer(
+                target, data=request.data or {}, partial=True, context={"request": request}
+            )
+        else:
+            decision = PermissionEngine(request.user).check("manage_users", target)
+            same_org = bool(set(request.user.organisation_ids()) & set(target.organisation_ids()))
+            if not decision.granted and not same_org:
+                return Response(
+                    {
+                        "error": (
+                            "Permission denied. You can only edit your own profile "
+                            "or need admin permissions."
+                        ),
+                        "details": decision.as_details(),
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            serializer = AdminUserUpdateSerializer(
+                target, data=request.data or {}, partial=True, context={"request": request}
+            )
+
+        if not serializer.is_valid():
+            return Response(
+                {"error": "Validation failed", "errors": serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer.save()
+        return Response(
+            {
+                "message": "User updated successfully",
+                "user_id": str(target.pk),
+                "updates": serializer.validated_data,
+                "is_self_edit": is_self,
+            }
+        )
+
+    def delete(self, request: Request, user_id: str) -> Response:
+        """Disable a user (soft delete)."""
+        self.enforce_permission(request, permission="manage_users")
+        target = self._target(user_id)
+        if str(target.pk) == str(request.user.pk):
+            return Response(
+                {"error": "You cannot disable your own account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target.is_active = False
+        target.save(update_fields=["is_active"])
+        self._notify(target, enabled=False)
+        return Response({"message": "User disabled successfully"})
+
+    def post(self, request: Request, user_id: str) -> Response:
+        """Re-enable a disabled user."""
+        self.enforce_permission(request, permission="manage_users")
+        target = self._target(user_id)
+        target.is_active = True
+        target.save(update_fields=["is_active"])
+        self._notify(target, enabled=True)
+        return Response({"message": "User enabled successfully"})
+
+    @staticmethod
+    def _notify(target, *, enabled: bool) -> None:
+        from apps.invites.services import notify_access_toggled
+
+        notify_access_toggled(target, enabled=enabled)
+
+
+class UserHardDeleteView(AgariPermissionMixin, APIView):
+    """``DELETE /users/<user_id>/hard-delete``."""
+
+    agari_permission = "manage_users"
+
+    def delete(self, request: Request, user_id: str) -> Response:
+        target = get_object_or_404(User.all_objects, pk=user_id)
+        if str(target.pk) == str(request.user.pk):
+            return Response(
+                {"error": "You cannot delete your own account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target.hard_delete()
+        return Response({"message": "User deleted successfully", "user_id": user_id})
+
+
+class UserRolesView(AgariPermissionMixin, APIView):
+    """``GET /users/<user_id>/roles`` — *additive*, the RBAC view of a user."""
+
+    agari_permission = "view_users"
+
+    def get(self, request: Request, user_id: str) -> Response:
+        target = get_object_or_404(User.all_objects, pk=user_id)
+        memberships = [
+            {
+                "scope": "organisation",
+                "id": str(m.organisation_id),
+                "name": m.organisation.name if m.organisation_id else None,
+                "role": m.role,
+                "role_identifier": (
+                    str(identifier) if (identifier := Role.from_org_role(m.role)) else None
+                ),
+            }
+            for m in target.organisation_memberships.select_related("organisation")
+            if m.deleted_at is None
+        ]
+        memberships.extend(
+            {
+                "scope": "project",
+                "id": str(m.project_id),
+                "name": m.project.name if m.project_id else None,
+                "role": m.role,
+                "role_identifier": str(Role.from_project_role(m.role)),
+            }
+            for m in target.project_memberships.select_related("project")
+            if m.deleted_at is None
+        )
+        return Response(
+            {
+                "user_id": str(target.pk),
+                "roles": roles_for(target),
+                "memberships": memberships,
+            }
+        )
+
+
+class PasswordChangeView(AgariPermissionMixin, APIView):
+    """``POST /users/password`` — *additive* self-service password change."""
+
+    authentication_required = True
+
+    def post(self, request: Request) -> Response:
+        serializer = PasswordChangeSerializer(data=request.data or {}, context={"request": request})
+        if not serializer.is_valid():
+            return Response(
+                {"error": "Validation failed", "errors": serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        request.user.set_password(serializer.validated_data["new_password"])
+        request.user.save(update_fields=["password"])
+        return Response({"message": "Password updated successfully"})
+
+
+class UserEmailChangeView(AgariPermissionMixin, APIView):
+    """``PUT /users/email`` — request an email change via a confirmation link."""
+
+    authentication_required = True
+
+    def put(self, request: Request) -> Response:
+        data = request.data or {}
+        if not data:
+            return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
+
+        new_email = data.get("new_email")
+        if not new_email:
+            return Response(
+                {"error": "new_email is required for confirmation link"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from apps.invites.services import issue_email_change
+
+        payload, http_status = issue_email_change(
+            user=request.user,
+            new_email=new_email,
+            redirect_uri=data.get("redirect_uri"),
+        )
+        return Response(payload, status=http_status)

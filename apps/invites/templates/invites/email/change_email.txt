@@ -1,0 +1,8 @@
+Hello{% if user.name %} {{ user.name }}{% endif %},
+
+You asked to change the email address on your AGARI account to {{ new_email }}.
+
+Confirm the change with the link below:
+{{ link }}
+
+The link expires on {{ expires_at }}.

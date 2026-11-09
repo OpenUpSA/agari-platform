@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agari.fullname" . }}
+  labels:
+    {{- include "agari.labels" . | nindent 4 }}
+data:
+  {{- include "agari.configMapData" . | nindent 2 }}

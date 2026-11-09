@@ -1,0 +1,46 @@
+{% load i18n json_tree %}
+{% comment %}
+One node of a JSON tree, rendered by ``apps.core.widgets.JSONViewerWidget``.
+Include it with its full contract; there is no default for any of these:
+
+  key            name of this node inside its parent ("" for the root)
+  node           the value being rendered
+  required       True when this node is one its parent declared required
+  required_names names that mark the children of *this* node required. Only the
+                 members of a "properties" object are ever marked, so this is
+                 non-empty only for a "properties" node (and for a node whose
+                 parent is one)
+  depth          nesting level, 0 for the document root
+  is_root        True for the document root
+  auto_open      levels below this one start expanded
+
+Everything is escaped by the template engine, so dots, angle brackets and
+quotes in keys and values are safe.
+{% endcomment %}
+{% if node|is_container and node %}
+    <details class="json-viewer-node json-viewer-branch json-viewer-{{ node|json_type }}" data-json-key="{{ key }}"{% if is_root or depth < auto_open %} open{% endif %}>
+        <summary class="json-viewer-summary">
+            {% if key != "" %}<span class="json-viewer-key">{{ key }}</span>{% endif %}
+            <span class="json-viewer-type json-viewer-type-{{ node|json_type }}">{{ node|json_type }}</span>
+            {% if node|json_type == "object" %}<span class="json-viewer-count">&lbrace;{{ node|length }}&rbrace;</span>{% else %}<span class="json-viewer-count">[{{ node|length }}]</span>{% endif %}
+            {% if required %}<span class="json-viewer-flag json-viewer-flag-required">{% trans "required" %}</span>{% endif %}
+            {% if node|is_optional %}<span class="json-viewer-flag json-viewer-flag-optional">{% trans "optional" %}</span>{% endif %}
+            {% if node.enum %}<span class="json-viewer-enums">{% for choice in node.enum|slice:":8" %}<span class="json-viewer-enum">{{ choice|json_scalar }}</span>{% endfor %}{% if node.enum|length > 8 %}<span class="json-viewer-enum-more">+{{ node.enum|length|add:"-8" }}</span>{% endif %}</span>{% endif %}
+            {% with hint=node|node_hint %}{% if hint %}<span class="json-viewer-hint">{{ hint }}</span>{% endif %}{% endwith %}
+        </summary>
+        <div class="json-viewer-children">
+            {% for child_key, child in node|pairs %}
+                {% include "core/widgets/_json_tree.html" with key=child_key node=child required=child_key|is_required:required_names required_names=node|required_for:child_key depth=depth|add:"1" is_root=False auto_open=auto_open only %}
+            {% endfor %}
+        </div>
+    </details>
+{% else %}
+    <div class="json-viewer-node json-viewer-leaf json-viewer-{{ node|json_type }}" data-json-key="{{ key }}">
+        {% if key != "" %}<span class="json-viewer-key">{{ key }}</span>{% endif %}
+        <span class="json-viewer-type json-viewer-type-{{ node|json_type }}">{{ node|json_type }}</span>
+        <span class="json-viewer-value json-viewer-value-{{ node|json_type }}">{% if node|is_container %}{% if node %}{{ node|json_type }}{% elif node|json_type == "object" %}&lbrace;&rbrace;{% else %}[]{% endif %}{% else %}{{ node|json_scalar }}{% endif %}</span>
+        {% if required %}<span class="json-viewer-flag json-viewer-flag-required">{% trans "required" %}</span>{% endif %}
+        {% if node|is_optional %}<span class="json-viewer-flag json-viewer-flag-optional">{% trans "optional" %}</span>{% endif %}
+        {% with hint=node|node_hint %}{% if hint %}<span class="json-viewer-hint">{{ hint }}</span>{% endif %}{% endwith %}
+    </div>
+{% endif %}

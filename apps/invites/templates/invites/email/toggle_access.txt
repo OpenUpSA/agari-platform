@@ -1,0 +1,3 @@
+Hello{% if user.name %} {{ user.name }}{% endif %},
+
+Access to your AGARI account has been {{ toggle_status }}.

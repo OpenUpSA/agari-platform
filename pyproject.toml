@@ -1,0 +1,80 @@
+[project]
+name = "agari-platform"
+version = "0.1.0"
+description = "AGARI genomics data platform — Django backend replacing agari-folio and Keycloak"
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+license = "MIT"
+authors = [{ name = "OpenUp" }]
+
+# Runtime dependencies are pinned to the versions exercised by `uv.lock`.
+# Bump with `uv lock --upgrade-package <name>` and re-run the test suite.
+dependencies = [
+    "django==6.1.1",
+    "django-environ==0.14.0",
+    "django-unfold==0.108.0",
+    "django-filter==26.1",
+    "django-cors-headers==4.9.0",
+    "django-storages==1.14.6",
+    "djangorestframework==3.18.1",
+    "djangorestframework-simplejwt==5.5.1",
+    "drf-spectacular==0.30.0",
+    "django-tasks-db==0.13.0",
+    "argon2-cffi==25.1.0",
+    "psycopg[binary,pool]==3.3.6",
+    "boto3==1.43.108",
+    "elasticsearch==8.18.0",
+    "jsonschema==4.26.0",
+    "gunicorn==26.2.0",
+    "whitenoise==6.12.0",
+    "uvicorn[standard]==0.54.0",
+    "cryptography==50.0.2",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.16.10",
+    "django-stubs==6.1.1",
+    "djangorestframework-stubs==3.18.1",
+]
+test = [
+    "pytest==9.1.1",
+    "pytest-django==4.14.0",
+    "pytest-cov==7.1.0",
+    "model-bakery==1.24.1",
+    "responses==0.26.3",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev", "test"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+exclude = ["**/migrations/**", ".venv", "uv.lock"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "DJ",  # flake8-django
+    "UP",  # pyupgrade
+]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "config"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+python_files = ["test_*.py", "*_test.py"]
+addopts = "-ra --strict-markers"
+testpaths = ["tests"]
+
+[tool.django-stubs]
+django_settings_module = "config.settings.dev"

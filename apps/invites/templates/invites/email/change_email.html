@@ -1,0 +1,9 @@
+{% extends "invites/email/base.html" %}
+
+{% block heading %}Confirm your new email{% endblock %}
+
+{% block body %}
+      <p>Hello{% if user.name %} {{ user.name }}{% endif %},</p>
+      <p>You asked to change the email address on your AGARI account to <strong>{{ new_email }}</strong>.</p>
+      <p>Confirm the change with the link below. It expires on {{ expires_at }}.</p>
+{% endblock %}

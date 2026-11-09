@@ -1,0 +1,47 @@
+{% load i18n json_tree %}
+{% comment %}
+A JSONField rendered as a tree, with the text area it replaces kept intact in a
+collapsible "Raw JSON" pane. See ``apps.core.widgets.JSONViewerWidget``.
+
+The tree is rendered server-side and needs no JavaScript; the bundled script
+switches on the toolbar (CSS keeps it hidden until then) and drives the tree and
+the pane from there.
+{% endcomment %}
+<div class="json-viewer" data-json-viewer
+     data-label-copied="{% trans 'Copied to the clipboard' %}"
+     data-label-select="{% trans 'Press your copy shortcut to copy the selection' %}"
+     data-label-no-match="{% trans 'No key matches that filter' %}">
+    {% if viewer.show_tree %}
+        <div class="json-viewer-toolbar" data-json-viewer-toolbar>
+            <button type="button" class="json-viewer-button" data-json-viewer-action="expand-all">{% trans "Expand all" %}</button>
+            <button type="button" class="json-viewer-button" data-json-viewer-action="collapse-all">{% trans "Collapse all" %}</button>
+            <button type="button" class="json-viewer-button" data-json-viewer-action="copy">{% trans "Copy" %}</button>
+            <input type="search" class="json-viewer-filter" data-json-viewer-filter autocomplete="off" placeholder="{% trans 'Filter keys' %}" aria-label="{% trans 'Filter keys' %}">
+            <button type="button" class="json-viewer-button" data-json-viewer-action="toggle-raw" aria-pressed="false">
+                <span data-json-viewer-label="show">{% trans "Show raw JSON" %}</span>
+                <span data-json-viewer-label="hide">{% trans "Hide raw JSON" %}</span>
+            </button>
+            <span class="json-viewer-status" data-json-viewer-status role="status" aria-live="polite"></span>
+        </div>
+        {% with summary=viewer.summary %}
+            <p class="json-viewer-meta">
+                {{ summary.size|filesizeformat }}
+                · {% blocktrans count counter=summary.nodes %}{{ counter }} node{% plural %}{{ counter }} nodes{% endblocktrans %}
+                · {% blocktrans with depth=summary.depth %}depth {{ depth }}{% endblocktrans %}
+                {% if summary.fields %} · {% blocktrans count counter=summary.fields %}{{ counter }} field{% plural %}{{ counter }} fields{% endblocktrans %}{% endif %}
+                {% if summary.required %} · {{ summary.required }} {% trans "required" %}{% endif %}
+            </p>
+        {% endwith %}
+        <div class="json-viewer-tree" data-json-viewer-tree>{% filter compact %}{% include "core/widgets/_json_tree.html" with key="" node=viewer.data required=False required_names="" depth=0 is_root=True auto_open=viewer.open_depth only %}{% endfilter %}</div>
+    {% elif viewer.too_big %}
+        {% with size=viewer.size|filesizeformat %}
+            <p class="json-viewer-notice">{% blocktrans %}This document is {{ size }}, too large to plot as a tree. It is untouched in the raw JSON below.{% endblocktrans %}</p>
+        {% endwith %}
+    {% elif not viewer.valid and not viewer.empty %}
+        <p class="json-viewer-notice json-viewer-notice-error">{% trans "This is not valid JSON yet, so there is no tree for it. Fix it in the raw JSON below." %}</p>
+    {% endif %}
+    <details class="json-viewer-raw" data-json-viewer-raw{% if not viewer.show_tree %} open{% endif %}>
+        <summary>{% trans "Raw JSON" %}</summary>
+        <textarea name="{{ widget.name }}"{% include "django/forms/widgets/attrs.html" %}>{% if widget.value %}{{ widget.value }}{% endif %}</textarea>
+    </details>
+</div>

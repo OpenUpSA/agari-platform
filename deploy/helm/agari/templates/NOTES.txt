@@ -1,0 +1,96 @@
+The AGARI platform API ({{ include "agari.image" . }}) is deployed.
+
+{{- $scheme := "http" }}
+{{- if .Values.ingress.tls }}{{ $scheme = "https" }}{{ end }}
+{{- if .Values.ingress.enabled }}
+API base URL:
+
+  {{ include "agari.siteUrl" . }}/
+
+Keycloak-compatible OIDC endpoints (drop-in replacements, no realm):
+
+  {{ include "agari.siteUrl" . }}/.well-known/openid-configuration
+  {{ include "agari.siteUrl" . }}/protocol/openid-connect/token
+  {{ include "agari.siteUrl" . }}/protocol/openid-connect/certs
+
+Hosts routed to this release: {{ $scheme }}://{{ .Values.ingress.host -}}
+{{- range .Values.ingress.extraHosts }}, {{ $scheme }}://{{ .host }}{{ end }}
+{{- else }}
+The service is not exposed through an ingress. Reach the API with:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "agari.fullname" . }} 8080:{{ .Values.service.port }}
+
+then use http://localhost:8080/ as the API base URL.
+{{- end }}
+
+Health and identity:
+
+  curl -s {{ include "agari.siteUrl" . }}/info/health
+  curl -s {{ include "agari.siteUrl" . }}/info/whoami
+
+{{ if .Values.bootstrap.adminEmail -}}
+The first administrator is created by the migration job:
+
+  {{ .Values.bootstrap.adminEmail }}{{ if .Values.bootstrap.setPassword }} (with the password from secret.adminPassword){{ else }} (no password yet — the owner sets one via the invite flow){{ end }}
+
+Re-run it any time to promote another account; it is idempotent:
+
+  kubectl --namespace {{ .Release.Namespace }} exec -it deploy/{{ include "agari.fullname" . }} -- \
+    python manage.py bootstrap_admin --email someone@example.org
+
+{{- else -}}
+Create the first administrator — there is no directory server to import from:
+
+  kubectl --namespace {{ .Release.Namespace }} exec -it deploy/{{ include "agari.fullname" . }} -- \
+    python manage.py bootstrap_admin --email you@example.org
+
+(or set bootstrap.adminEmail and let the migration job do it on the next
+`helm upgrade`).
+
+{{- end }}
+
+Django superusers hold the `system-admin` role implicitly, so they can manage
+organisations, pathogens and projects straight away. To make someone a system
+administrator without superuser rights, add them to the `system-admin` group —
+`sync_roles` (already run by the migration job) keeps the group permissions in
+line with the permission registry.
+
+The Unfold admin UI is at {{ include "agari.siteUrl" . }}/admin/.
+
+{{ if .Values.postgresql.enabled -}}
+Bundled PostgreSQL is enabled: the database lives in the
+{{ include "agari.postgresql.fullname" . }}-0 persistent volume. Set
+postgresql.enabled=false and config.database.host to use a managed instance.
+{{- else -}}
+Using the external database at {{ include "agari.databaseHost" . }}:{{ .Values.config.database.port }}.
+{{- end }}
+Elasticsearch: {{ .Values.config.elasticsearch.url }}
+Object storage: {{ .Values.config.objectStorage.endpoint }} (bucket {{ .Values.config.objectStorage.bucket }})
+Worker: {{ .Values.worker.replicaCount }} replica(s)
+{{- if .Values.worker.queues }}, queues {{ .Values.worker.queues }}
+{{- else }}, all queues declared in TASKS
+{{- end }}
+
+{{ if eq (upper .Values.config.jwt.signingAlgorithm) "HS256" -}}
+JWT signing uses HS256 (derived from the Django secret key). Tokens carry no
+`kid` and the JWKS endpoint publishes an empty key set — the one intentional
+difference from Keycloak. Set config.jwt.signingAlgorithm=RS256 and provide a key
+pair (secret.jwtPrivateKey plus config.jwt.privateKeyPath) if a client insists on
+fetching a JWKS document.
+{{- else -}}
+JWT signing uses {{ .Values.config.jwt.signingAlgorithm }} with the mounted key pair;
+the public key is published at the JWKS endpoint.
+{{- if .Values.existingSecret }}
+The key comes from your existingSecret: it must contain a key named
+`jwt-private-key.pem` or the API pods will not start.
+{{- end }}
+{{- end }}
+{{- if not .Values.config.behaviour.exposeAdminApi }}
+The legacy /admin/stats and /admin/jobs endpoints are disabled
+(config.behaviour.exposeAdminApi=false).
+{{- end }}
+{{- if not .Values.secret.sendgridApiKey }}
+Email uses {{ .Values.config.email.backend }}: invitation messages are logged, not
+delivered. Set secret.sendgridApiKey or a mail-capable EMAIL_BACKEND before
+inviting users.
+{{- end }}

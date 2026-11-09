@@ -1,0 +1,8 @@
+Hello{% if user.name %} {{ user.name }}{% endif %},
+
+{% if invited_by %}{{ invited_by }} has invited you{% else %}You have been invited{% endif %} to join the organisation "{{ resource_name }}"{% if role %} as a {{ role }}{% endif %}.
+
+Accept the invitation here:
+{{ link }}
+
+This invitation expires on {{ expires_at }}.

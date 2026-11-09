@@ -1,0 +1,96 @@
+{{- if .Values.migrations.enabled }}
+{{- $fullname := include "agari.fullname" . -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullname }}-migrate
+  labels:
+    {{- include "agari.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    # Run before the new pods roll out, and again on every upgrade.
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation
+    {{- with .Values.migrations.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "agari.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "agari.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ include "agari.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              python manage.py migrate --noinput
+              {{- if .Values.migrations.syncRoles }}
+              # Idempotent: brings the RBAC groups in line with the registry.
+              python manage.py sync_roles
+              {{- end }}
+              {{- if .Values.bootstrap.adminEmail }}
+              # Idempotent: creates or promotes the first administrator, after
+              # sync_roles so the system-admin group already exists.
+              python manage.py bootstrap_admin{{ include "agari.bootstrapArgs" . }}
+              {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ $fullname }}
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            {{- include "agari.secretEnv" . | nindent 12 }}
+            {{- if .Values.bootstrap.adminEmail }}
+            # Both are read by `manage.py bootstrap_admin`, not by the settings.
+            - name: AGARI_ADMIN_EMAIL
+              value: {{ .Values.bootstrap.adminEmail | quote }}
+            {{- if or .Values.bootstrap.setPassword .Values.bootstrap.resetPassword .Values.secret.adminPassword }}
+            # A value in `secret.adminPassword` is used as-is; the flags above
+            # only have to be set when the password comes from `existingSecret`,
+            # which Helm cannot read.
+            - name: AGARI_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agari.secretName" . }}
+                  key: adminPassword
+                  optional: true
+            {{- end }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            {{- include "agari.jwtVolumeMount" . | nindent 12 }}
+      volumes:
+        {{- include "agari.jwtVolume" . | nindent 8 }}
+{{- end }}

@@ -1,0 +1,9 @@
+{% extends "invites/email/base.html" %}
+
+{% block heading %}You've been invited to AGARI{% endblock %}
+
+{% block body %}
+      <p>Hello,</p>
+      <p>An AGARI account has been prepared for you on behalf of the organisation <strong>{{ resource_name }}</strong>{% if role %} as a <strong>{{ role }}</strong>{% endif %}.</p>
+      <p>Use the link below to sign in for the first time. This invitation expires on {{ expires_at }}.</p>
+{% endblock %}
