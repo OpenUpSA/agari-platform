@@ -712,6 +712,11 @@ def test_creating_a_user_issues_a_magic_link(api, authenticate, system_admin, ma
     assert payload["email"] == "brand-new@example.org"
     assert "token=" in payload["link"]
     assert len(mailoutbox) == 1
+    message = mailoutbox[0]
+    assert message.subject == "Your AGARI sign-in link"
+    assert message.to == ["brand-new@example.org"]
+    assert "token=" in message.body  # the emailed link itself, not just the API response
+    assert message.alternatives and message.alternatives[0][1] == "text/html"
     user = User.objects.get(email="brand-new@example.org")
     assert user.has_usable_password() is False
     assert user.is_active is True
@@ -838,6 +843,7 @@ def test_disabling_a_user_emails_them(api, authenticate, system_admin, user_fact
     assert victim.is_active is False
     assert len(mailoutbox) == 1
     assert mailoutbox[0].subject == "Regarding your AGARI account"
+    assert mailoutbox[0].to == [victim.email]
     assert "disabled" in mailoutbox[0].body
 
 
@@ -1014,6 +1020,11 @@ def test_email_change_issues_a_confirmation_link(api, authenticate, plain_user, 
     assert response.status_code == 200
     assert response.json()["message"] == "Confirmation email sent successfully"
     assert len(mailoutbox) == 1
+    message = mailoutbox[0]
+    assert message.subject == "Confirm your new email for AGARI"
+    assert message.to == ["plain@example.org"]
+    assert "moved@example.org" in message.body
+    assert "confirm-email-change" in message.body
     plain_user.refresh_from_db()
     assert plain_user.email == "plain@example.org"
 
@@ -1152,7 +1163,11 @@ def test_adding_an_org_member_without_force_role_sends_an_invite(
     assert response.status_code == 200
     assert response.json()["message"] == "Invitation email sent successfully"
     assert Invitation.objects.filter(user=invitee, invitation_type="organisation").count() == 1
-    assert mailoutbox
+    (message,) = mailoutbox
+    assert message.to == ["invitee@example.org"]
+    assert message.subject == "You've been invited to AGARI"
+    assert "/accept-invite-org" in message.body
+    assert message.alternatives
 
 
 def test_an_outsider_cannot_list_org_members(api, authenticate, organisation, user_factory):
@@ -1540,7 +1555,11 @@ def test_adding_a_project_user_by_invite_sends_mail(
 
     assert response.status_code == 200
     assert response.json()["message"] == "Invitation email sent successfully"
-    assert mailoutbox
+    (message,) = mailoutbox
+    assert message.to == ["invited@example.org"]
+    assert message.subject == "You've been invited to AGARI"
+    assert "/accept-invite-project" in message.body
+    assert message.alternatives
 
 
 def test_removing_a_project_user_reports_the_roles_removed(

@@ -227,7 +227,7 @@ class Command(BaseCommand):
 
         # Every organisation gets its own holder for every org role, so the
         # same role can be compared across NICD and KEMRI.
-        for org, org_users in zip(orgs, users["org"]):
+        for org, org_users in zip(orgs, users["org"], strict=False):
             for key, org_role in ORG_ROLES:
                 add_org_member(org, org_users[key], org_role)
 

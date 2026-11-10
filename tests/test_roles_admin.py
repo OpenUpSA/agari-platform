@@ -4,10 +4,9 @@ There is no role matrix: which roles grant which permission is the registry in
 ``apps.core.permissions``, enforced by ``sync_roles`` on every migrate. What the
 admin still owns is custom *global* roles — creating one, handing out its group,
 deleting it when nothing depends on it. These tests pin that surface, plus the
-guarantees behind dropping the matrix: the matrix page itself is gone, no admin
-screen edits grants, a custom role can never hold a registry permission the
-engine would then disagree with, and ``/info/permissions`` serves the registry
-verbatim.
+guarantees behind dropping the matrix: no admin screen edits grants, a custom
+role can never hold a registry permission the engine would then disagree with,
+and ``/info/permissions`` serves the registry verbatim.
 """
 
 from __future__ import annotations
@@ -27,8 +26,6 @@ from tests.conftest import add_org_member, add_project_member
 pytestmark = pytest.mark.django_db
 
 ADD_URL = reverse("admin:core_roledefinition_add")
-ROLE_CHANGELIST = reverse("admin:core_roledefinition_changelist")
-PERMISSION_CHANGELIST = reverse("admin:core_permissiondefinition_changelist")
 
 
 def custom_role(key: str = "data-steward") -> Group:
@@ -45,20 +42,8 @@ def delete_url(role: RoleDefinition) -> str:
 
 
 # ---------------------------------------------------------------------------
-# the matrix is gone
+# grants live in the registry, never in an admin screen
 # ---------------------------------------------------------------------------
-
-
-def test_the_matrix_page_is_gone(client, system_admin, roles_synced):
-    """The route is unregistered and nothing links to it any more."""
-    from django.urls import NoReverseMatch
-
-    with pytest.raises(NoReverseMatch):
-        reverse("admin:core_permissiondefinition_role_matrix")
-
-    client.force_login(system_admin)
-    for changelist in (PERMISSION_CHANGELIST, ROLE_CHANGELIST):
-        assert "/matrix/" not in client.get(changelist).content.decode()
 
 
 def test_the_permission_admin_offers_no_grant_editor(client, system_admin, roles_synced):

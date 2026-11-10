@@ -75,6 +75,12 @@ DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py", "*_test.py"]
 addopts = "-ra --strict-markers"
 testpaths = ["tests"]
+filterwarnings = [
+    # django-unfold 0.108 overrides get_action_choices() without the
+    # action_location kwarg Django 6.1 added; still unfixed upstream (main,
+    # 2026-11), so every admin changelist render would warn.
+    "ignore:Overriding get_action_choices\\(\\) without the 'action_location' parameter is deprecated:django.utils.deprecation.RemovedInDjango70Warning",
+]
 
 [tool.django-stubs]
 django_settings_module = "config.settings.dev"
