@@ -259,7 +259,7 @@ class ProjectSubmissionDetailView(ProjectScopedView):
         submission = self.get_submission(project) if project else None
         if submission is None:
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
-        if not services.can_delete_submission(submission, request.user):
+        if not services.can_manage_submission(submission, request.user):
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
@@ -672,6 +672,10 @@ class ProjectSubmissionUnpublishView(ProjectScopedView):
         project = self.get_project()
         submission = self.get_submission(project) if project else None
         if submission is None:
+            return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
+        if not services.can_manage_submission(submission, request.user):
+            # Same no-leak 404 as DELETE: a contributor must not learn that a
+            # colleague's submission exists.
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
         reverted = services.unpublish_isolates(submission)

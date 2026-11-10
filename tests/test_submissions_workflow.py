@@ -539,6 +539,157 @@ def test_validate_reports_a_missing_fasta_header(
     assert status_response.data["error_count"] == 1
 
 
+# ---------------------------------------------------------------------------
+# Validation status endpoint + re-validation semantics
+# ---------------------------------------------------------------------------
+def test_validation_status_requires_authentication(api, project, user_factory):
+    # Built through the ORM: the ``submission`` fixture signs the shared client
+    # in as its creator, which would make this an authenticated request.
+    submission = Submission.objects.create(
+        project=project, submission_name="Draft", user=user_factory("anon-target@example.org")
+    )
+
+    response = api.get(f"/projects/{project.pk}/submissions/{submission.pk}/validate2")
+
+    assert response.status_code == 401
+
+
+def test_validation_status_is_denied_for_viewers(
+    api, authenticate, project, user_factory, writes, submission
+):
+    viewer = user_factory("status-viewer@example.org")
+    add_project_member(project, viewer, "project-viewer")
+    authenticate(viewer)
+
+    response = api.get(f"{writes}/{submission.pk}/validate2")
+
+    assert response.status_code == 403
+    assert response.data["error"] == "Permission denied"
+
+
+def test_validation_status_for_a_missing_submission_is_404(api, authenticate, contributor, writes):
+    authenticate(contributor)
+
+    response = api.get(f"{writes}/{uuid.uuid4()}/validate2")
+
+    assert response.status_code == 404
+    assert response.data == {"error": "Submission not found"}
+
+
+def test_validation_status_on_a_fresh_draft_reports_no_isolates(
+    api, authenticate, contributor, writes, submission
+):
+    authenticate(contributor)
+
+    response = api.get(f"{writes}/{submission.pk}/validate2")
+
+    assert response.status_code == 200
+    assert response.data["status"] == SubmissionStatus.DRAFT
+    assert response.data["total_isolates"] == 0
+    assert response.data["validated"] == 0
+    assert response.data["validation_errors"] == []
+    assert response.data["error_count"] == 0
+
+
+def test_validation_status_surfaces_stored_errors_as_json(
+    api, authenticate, contributor, writes, submission
+):
+    """The legacy endpoint parsed the JSONB error column; this does the same."""
+    stored = [{"row": 1, "field": "sample_id", "invalid_value": ""}]
+    Isolate.objects.create(
+        submission=submission,
+        tsv_row=1,
+        isolate_id="ISO-BAD",
+        isolate_data={"isolate_id": "ISO-BAD"},
+        status=IsolateStatus.ERROR,
+        error=stored,
+    )
+    authenticate(contributor)
+
+    response = api.get(f"{writes}/{submission.pk}/validate2")
+
+    assert response.status_code == 200
+    assert response.data["validation_errors"] == [stored]
+    assert response.data["schema_errors_count"] == 1
+    assert response.data["error_count"] == 1
+
+
+def test_revalidating_replaces_the_previous_isolates(
+    api, writes, authenticate, contributor, submission, object_store, search
+):
+    """Legacy ``DELETE isolates + re-insert``: a second run rebuilds the rows."""
+    authenticate(contributor)
+    files = f"{writes}/{submission.pk}/upload2"
+    api.post(files, {"file": upload("isolates.tsv", TSV)}, format="multipart")
+    api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
+
+    first = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    assert first.status_code == 200, first.data
+    first_pks = set(Isolate.objects.filter(submission=submission).values_list("pk", flat=True))
+    assert len(first_pks) == 2
+
+    second = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    assert second.status_code == 200, second.data
+    assert second.data["total_isolates"] == 2
+
+    # The default manager hides the soft-deleted first run.
+    alive = Isolate.objects.filter(submission=submission, deleted_at__isnull=True)
+    second_pks = set(alive.values_list("pk", flat=True))
+    assert len(second_pks) == 2
+    assert second_pks.isdisjoint(first_pks), "old isolate rows must be dropped, not kept"
+
+
+def test_an_all_error_tsv_queues_no_sequence_job(
+    api, writes, authenticate, contributor, submission, object_store, monkeypatch
+):
+    """Schema errors never reach the sequence worker (legacy behaviour)."""
+    from apps.submissions import tasks as submission_tasks
+
+    queued: list[tuple] = []
+
+    class _RecordingTask:
+        @staticmethod
+        def enqueue(*args, **kwargs):
+            queued.append(args)
+
+    monkeypatch.setattr(submission_tasks, "validate_sequences", _RecordingTask)
+
+    authenticate(contributor)
+    broken = (
+        "isolate_id\tsample_id\tcollection_date\tfasta_file_name\tfasta_header_name\tn_isolates\n"
+        "ISO-BAD\tSAMPLE-BAD\t2024-05-05\tsequences.fa\tISO-BAD\tnot-a-number\n"
+    )
+    files = f"{writes}/{submission.pk}/upload2"
+    api.post(files, {"file": upload("isolates.tsv", broken)}, format="multipart")
+    api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
+
+    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+
+    assert response.status_code == 200, response.data
+    assert response.data["schema_errors"] == 1
+    assert response.data["validated_isolates"] == 0
+    assert queued == [], "a fully rejected TSV must not queue sequence work"
+
+
+def test_an_empty_tsv_reports_zero_isolates(
+    api, writes, authenticate, contributor, submission, object_store
+):
+    authenticate(contributor)
+    header_only = "isolate_id\tsample_id\tcollection_date\tfasta_file_name\tfasta_header_name\n"
+    files = f"{writes}/{submission.pk}/upload2"
+    api.post(files, {"file": upload("isolates.tsv", header_only)}, format="multipart")
+    api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
+
+    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+
+    assert response.status_code == 200, response.data
+    assert response.data["total_isolates"] == 0
+    assert response.data["schema_errors"] == 0
+    assert response.data["validated_isolates"] == 0
+    submission.refresh_from_db()
+    assert submission.status == SubmissionStatus.ERROR
+
+
 def test_publish_refuses_an_unvalidated_submission(
     api, writes, authenticate, contributor, submission
 ):

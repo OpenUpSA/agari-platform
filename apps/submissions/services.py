@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "SequenceError",
-    "can_delete_submission",
+    "can_manage_submission",
     "delete_file",
     "file_summary",
     "get_project",
@@ -133,8 +133,13 @@ def user_sees_drafts(project: Project, user: Any) -> bool:
     return is_project_member(project, user) or is_org_manager(project.organisation, user)
 
 
-def can_delete_submission(submission: Submission, user: Any) -> bool:
-    """Legacy authorisation for ``DELETE``: admin, project admin, org admin, owner."""
+def can_manage_submission(submission: Submission, user: Any) -> bool:
+    """Who may destroy or unpublish a submission's row.
+
+    The legacy service applied this authorisation to both ``DELETE`` and
+    ``unpublish2``: system admins, project admins, org managers and the person
+    who created the submission.
+    """
     if not getattr(user, "is_authenticated", False):
         return False
     if getattr(user, "is_system_admin", False):
