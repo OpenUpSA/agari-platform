@@ -1,10 +1,10 @@
 """Exception types and the DRF exception handler.
 
-The legacy API never used RFC 7807 payloads: every error is ``{"error": "..."}``
-with an HTTP status from ``{400, 401, 403, 404, 409, 405, 500}``. Some endpoints
-also attach a ``details`` block. The frontend reads ``error`` directly, so the
-handler below normalises *everything* — DRF built-ins, Django's ``Http404`` and
-unhandled exceptions — into that shape.
+Every error is ``{"error": "..."}`` with an HTTP status from
+``{400, 401, 403, 404, 409, 405, 500}``. Some endpoints also attach a ``details``
+block. The frontend reads ``error`` directly, so the handler below normalises
+*everything* — DRF built-ins, Django's ``Http404`` and unhandled exceptions —
+into that shape.
 """
 
 from __future__ import annotations
@@ -71,14 +71,14 @@ class UnprocessableEntity(AgariAPIException):
 
 
 class NoAuthorizationHeader(NotAuthenticated):
-    """401 with the legacy ``require_auth`` message."""
+    """401 — no token presented."""
 
     default_detail = "No authorization header"
     default_code = "no_authorization_header"
 
 
 class PayloadPermissionDenied(PermissionDenied):
-    """403 whose JSON body is used verbatim.
+    """403 whose JSON body is passed through untouched.
 
     DRF coerces every leaf of an exception ``detail`` mapping into an
     :class:`~rest_framework.exceptions.ErrorDetail` — a ``str`` subclass — so the
@@ -96,8 +96,8 @@ def _detail_to_payload(detail: Any) -> tuple[str, Any]:
     """Split a DRF ``detail`` into a human message and an optional errors block.
 
     A dict from our own code carries ``error`` (and optionally ``details``);
-    everything else is DRF's ``{"detail": ...}`` shape, whose message the legacy
-    client expects to find in ``error`` *and nowhere else*.
+    everything else is DRF's ``{"detail": ...}`` shape, whose message belongs in
+    ``error``.
     """
     if isinstance(detail, dict):
         if "error" in detail:
@@ -120,7 +120,7 @@ def _detail_to_payload(detail: Any) -> tuple[str, Any]:
 
 
 def agari_exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:
-    """DRF ``EXCEPTION_HANDLER`` producing the legacy ``{"error": ...}`` envelope."""
+    """DRF ``EXCEPTION_HANDLER`` producing the ``{"error": ...}`` envelope."""
     # Translate Django's exceptions so the rest of the function only sees DRF ones.
     if isinstance(exc, Http404):
         exc = NotFound()
@@ -148,7 +148,7 @@ def agari_exception_handler(exc: Exception, context: dict[str, Any]) -> Response
         if errors is not None:
             payload["errors"] = errors
     else:
-        # A payload exception already carries the exact body: use it verbatim so
+        # A payload exception already carries the exact body: use it as-is so
         # booleans and nulls survive (DRF's ErrorDetail would stringify them).
         rich_payload = getattr(exc, "payload", None)
         if isinstance(rich_payload, dict):

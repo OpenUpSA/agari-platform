@@ -1,13 +1,11 @@
 """Invitation endpoints.
 
 ``GET``/``DELETE /invites/project/<project_id>`` and the organisation equivalent
-used to carry **no authentication at all** in the legacy service: any anonymous
-caller could list every pending invitation for a project, and revoke them, by
-guessing a project id. They now require the same permission as the invitation
-they administer. That is a deliberate tightening; see ``docs/deviations.md``.
+require the same permission as the invitation they administer — an anonymous
+caller cannot list or revoke invitations by guessing a project id.
 
-The ``accept``/``confirm`` endpoints stay public. There is no session yet at that
-point in the flow and the token is the authority, exactly as before.
+The ``accept``/``confirm`` endpoints stay public: there is no session yet at that
+point in the flow and the token is the authority.
 """
 
 from __future__ import annotations

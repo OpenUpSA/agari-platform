@@ -9,7 +9,7 @@ from django.utils import timezone
 
 
 class UUIDModel(models.Model):
-    """Primary key is a UUID, matching the identifiers the legacy API emitted."""
+    """Primary key is a UUID."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
@@ -99,7 +99,7 @@ class RoleDefinition(TimeStampedModel):
     key = models.CharField(
         max_length=64,
         unique=True,
-        help_text="Legacy role identifier, e.g. agari-org-owner. Also the Django group name.",
+        help_text="Role identifier, e.g. agari-org-owner. Also the Django group name.",
     )
     name = models.CharField(max_length=128)
     description = models.TextField(blank=True)
@@ -127,8 +127,8 @@ class RoleDefinition(TimeStampedModel):
 class PermissionDefinition(TimeStampedModel):
     """A permission from the AGARI registry.
 
-    ``name`` is the exact string used by ``require_permission`` in the legacy
-    app and by the frontend. The attached Django ``Permission`` row (same
+    ``name`` is the exact string used by ``require_permission`` and by the
+    frontend. The attached Django ``Permission`` row (same
     codename, content type = this model) makes ``user.has_perm("core.create_project")``
     work the way Django expects.
     """

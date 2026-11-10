@@ -1,14 +1,11 @@
 """JWT authentication.
 
-The legacy Flask service decoded tokens with ``verify_signature=False``
-(``agari-folio/auth.py``), which meant anyone could mint a token claiming to be
-a system administrator. That is **not** reproduced here: SimpleJWT verifies the
-signature and expiry, and loads the user from the database — so revoking a
-membership takes effect on the next request rather than whenever the token
-expires.
+Tokens are verified (signature and expiry) and the user is loaded from the
+database, so a revoked membership takes effect on the next request rather than
+whenever the token expires.
 
-Both the standard ``Authorization: Bearer`` scheme and the legacy
-``X-User-Id`` header used by some internal callers are supported.
+Both the standard ``Authorization: Bearer`` scheme and the ``X-User-Id`` header
+used by some internal callers are supported.
 """
 
 from __future__ import annotations

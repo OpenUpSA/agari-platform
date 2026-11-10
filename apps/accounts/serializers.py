@@ -1,8 +1,4 @@
-"""Serialisers for the account endpoints.
-
-Field names and error strings match the legacy Keycloak-backed API so the React
-client keeps working unchanged.
-"""
+"""Serialisers for the account endpoints."""
 
 from __future__ import annotations
 
@@ -16,8 +12,7 @@ from apps.core.rbac import roles_for, user_attributes
 
 User = get_user_model()
 
-#: Fields a user may change on their own profile. Taken verbatim from the legacy
-#: ``PUT /users/<user_id>`` handler.
+#: Fields a user may change on their own profile.
 SELF_EDITABLE_FIELDS: frozenset[str] = frozenset(
     {
         "name",

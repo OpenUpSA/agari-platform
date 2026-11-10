@@ -1,11 +1,8 @@
 """Authentication backend for the email-identified user model.
 
-Django's ``ModelBackend`` looks the user up with an exact match on
-``USERNAME_FIELD``. Emails are stored lower-cased, so a login as
-``Jane.Doe@Example.org`` would fail against ``jane.doe@example.org`` — which is
-not how the legacy Keycloak realm behaved, and not what users expect. This
-backend matches case-insensitively and accepts ``username`` as an alias for
-``email`` (the field name Keycloak's token endpoint and the SPA used).
+Matches ``USERNAME_FIELD`` case-insensitively — emails are stored lower-cased,
+so a login as ``Jane.Doe@Example.org`` must still find
+``jane.doe@example.org`` — and accepts ``username`` as an alias for ``email``.
 
 Password checking, the ``is_active`` gate and permission loading are inherited
 from ``ModelBackend`` unchanged.

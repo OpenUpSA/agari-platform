@@ -13,8 +13,8 @@ superuser:
 
 * ``is_staff`` so the Unfold admin is reachable, and
 * membership of the ``system-admin`` group, which ``sync_roles`` grants every
-  permission in the registry — the migration path for a Keycloak admin, and the
-  same authority ``system_admin_access`` checks at the API.
+  permission in the registry — the same authority ``system_admin_access`` checks
+  at the API.
 
 ``--superuser`` additionally sets ``is_superuser`` for break-glass access.
 """

@@ -1,19 +1,11 @@
 """Issuing and consuming invitations.
 
 Every function here returns ``(payload, http_status)`` so views can hand the
-result straight to ``Response`` — the legacy helpers did the same thing with
-ad-hoc tuples, and matching their exact bodies and status codes is what keeps the
-React client working.
+result straight to ``Response``.
 
-Two deliberate deviations from the legacy behaviour, both documented in
-``docs/deviations.md``:
-
-* tokens are generated with :mod:`secrets` and stored hashed, instead of being
-  ``md5(f"{user_id}{resource_id}")`` (which anyone who knew both ids could
-  compute, and which never expired);
-* acceptance is one-shot. The legacy code deleted the Keycloak attributes, so a
-  stale link simply stopped resolving — an :class:`Invitation` row makes that
-  explicit and auditable.
+Tokens are generated with :mod:`secrets` and stored hashed, and acceptance is
+one-shot: consuming a token is recorded on the :class:`Invitation` row, so a
+stale link stops resolving and the attempt is auditable.
 """
 
 from __future__ import annotations
@@ -118,9 +110,8 @@ def send_invitation(invitation: Invitation, *, subject: str, template: str, link
 def notify_access_toggled(user, *, enabled: bool) -> bool:
     """Tell a user that their account was enabled or disabled.
 
-    This is the legacy ``toggle_access`` mail. It is best effort: the account
-    flag has already changed by the time this runs, so a mail failure must not
-    turn a completed request into a 500 (see ``docs/deviations.md``).
+    Best effort: the account flag has already changed by the time this runs, so
+    a mail failure must not turn a completed request into a 500.
     """
     delivered = send_template_mail(
         subject="Regarding your AGARI account",

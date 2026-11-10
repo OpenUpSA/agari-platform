@@ -1,20 +1,16 @@
 """Submission, isolate, file, validation, publish and download endpoints.
 
-Route-by-route port of the legacy handlers (``app.py`` 1917-3480). Every path,
-status code and message string is preserved, because the React client renders
-these strings directly and branches on the status codes. Where behaviour had to
-change, the module that implements it says so; the list of deviations lives in
-``docs/api-compatibility.md``.
+Every path, status code and message string is fixed, because the React client
+renders these strings directly and branches on the status codes.
 
 Two things are worth knowing before reading on:
 
-* ``submissions2`` is the live namespace. The older ``/submissions/`` paths were
-  kept by the legacy app for a subset of routes (isolates, upload, validate,
-  publish), which is why the URL patterns mix the two spellings. Do not "tidy"
-  them up — the client calls both.
+* ``submissions2`` is the live namespace. The older ``/submissions/`` paths exist
+  for a subset of routes (isolates, upload, validate, publish), which is why the
+  URL patterns mix the two spellings. Do not "tidy" them up — the client calls
+  both.
 * a missing submission is reported as 404 even when the real reason is a
-  permission denial, matching the legacy behaviour of not leaking which
-  submissions exist.
+  permission denial, so the API never leaks which submissions exist.
 """
 
 from __future__ import annotations

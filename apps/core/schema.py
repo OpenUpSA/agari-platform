@@ -1,9 +1,8 @@
 """OpenAPI schema generation.
 
-The legacy Flask service published Swagger for every route, so the replacement
-must document every route too. drf-spectacular drops plain ``APIView`` classes
-that do not expose a serializer — which is most of this codebase, because the
-handlers build the legacy response bodies by hand — so a generic object body is
+Every route must appear in the schema. drf-spectacular drops plain ``APIView``
+classes that do not expose a serializer — which is most of this codebase, because
+the handlers build the response bodies by hand — so a generic object body is
 substituted instead. Views can still be refined one at a time with
 ``@extend_schema`` or by declaring a ``serializer_class``.
 """
@@ -17,8 +16,8 @@ from rest_framework.generics import GenericAPIView
 from rest_framework.serializers import Serializer
 
 
-class LegacyBodySerializer(Serializer):
-    """Placeholder body: the view returns the legacy shape, documented elsewhere."""
+class BodySerializer(Serializer):
+    """Placeholder body: the response shape is documented elsewhere."""
 
 
 class AgariAutoSchema(AutoSchema):
@@ -33,7 +32,7 @@ class AgariAutoSchema(AutoSchema):
             hasattr(view, "serializer_class"),
         )
         if not any(guesses):
-            return LegacyBodySerializer()
+            return BodySerializer()
         return super()._get_serializer()
 
     def _tokenize_path(self) -> list[str]:

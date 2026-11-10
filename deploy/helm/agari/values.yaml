@@ -157,7 +157,6 @@ config:
   timeZone: UTC
   logLevel: INFO
   environment: production
-  apiVersion: "2.0.0"
   # Set to true (the production default) once TLS terminates at the ingress.
   secureSslRedirect: false
   hstsSeconds: 31536000

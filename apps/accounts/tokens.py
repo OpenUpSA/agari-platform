@@ -1,12 +1,12 @@
 """Token claim construction.
 
-Both the SimpleJWT tokens the React client receives and the Keycloak-shaped
-payloads served from ``/protocol/openid-connect/token`` are built from the same
-claim builder, so a token obtained one way is valid the other way and carries
-identical authorisation data.
+The SimpleJWT tokens the React client receives and the payloads served from
+``/protocol/openid-connect/token`` are built from the same claim builder, so a
+token obtained one way is valid the other way and carries identical
+authorisation data.
 
-The claim names reproduce the Keycloak contract the frontend and the Song/Score
-integrations already understand:
+The claim names are the contract the frontend and the Song/Score integrations
+understand:
 
 ===========================  ==================================================
 Claim                        Meaning
@@ -15,11 +15,11 @@ Claim                        Meaning
 ``preferred_username``       username (defaults to email)
 ``email``, ``name``, ...     user profile
 ``organisation_id``          list of organisation ids the user belongs to
-``project-admin`` etc.       project ids per project role (legacy attributes)
+``project-admin`` etc.       project ids per project role
 ===========================  ==================================================
 
 Roles are *not* part of the token: clients read them from ``/info/whoami``, which
-is backed by the RBAC tables (see ``docs/rbac.md``).
+is backed by the RBAC tables.
 """
 
 from __future__ import annotations

@@ -1,10 +1,9 @@
-"""Keycloak compatibility endpoints.
+"""OpenID Connect endpoints, served with Keycloak-shaped responses.
 
-The React client, Song and Score were all configured against a Keycloak realm.
-Rather than rewrite every integration at once, this module serves the subset of
-the OpenID Connect surface those callers actually use, with Keycloak-shaped
-responses. The realm segment is gone: AGARI is single-tenant, so everything sits
-directly under ``SITE_URL``.
+The React client, Song and Score are configured against a Keycloak realm, so
+this module serves the subset of the OIDC surface they actually use. There is no
+realm segment: AGARI is single-tenant, so everything sits directly under
+``SITE_URL``.
 
 =======================  =========================================================
 Endpoint                 Notes
@@ -24,10 +23,8 @@ Endpoint                 Notes
 callback the SPA implements: the ``code`` it posts is the one-time sign-in token
 from the emailed link, exchanged here for a session.
 
-Not implemented, on purpose: the interactive authorization-code flow
-(``/protocol/openid-connect/auth``). A first-party SPA should not be doing
-redirect-based auth — see ``docs/adr/0002-authentication.md``. If a third-party
-client needs it later, installing ``django-oauth-toolkit`` is the upgrade path.
+The interactive authorization-code flow (``/protocol/openid-connect/auth``) is
+not implemented on purpose.
 """
 
 from __future__ import annotations

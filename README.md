@@ -1,9 +1,8 @@
 # AGARI platform
 
-The AGARI API: a Django application that replaces the legacy `agari-folio`
-(Flask + Flask-RESTX) service **and** Keycloak, while keeping the React
-frontend, Elasticsearch, S3/MinIO storage and the sequence-splitting workload
-working unchanged.
+The AGARI API: a Django application serving the React frontend — accounts and
+login, organisations and projects, pathogen schemas, submission upload /
+validation / publish, and Elasticsearch-backed search.
 
 ```
 React SPA ──▶ Django (DRF + Unfold) ──▶ PostgreSQL
@@ -12,21 +11,23 @@ React SPA ──▶ Django (DRF + Unfold) ──▶ PostgreSQL
                     └────────▶ django-tasks-db worker (splitting, reindex, email)
 ```
 
-Everything that used to span three services (Flask API, Keycloak realm, Celery
-worker) now runs from **one image** in **one database**:
+One image, one database:
 
-| Before | Now |
-| --- | --- |
-| `agari-folio` Flask API (3 750-line `app.py`) | Django project, one app per domain (`apps/*`) |
-| Keycloak realm + `keycloak-db` | `apps/accounts` — Django users, JWT (SimpleJWT) and a Keycloak-compatible OIDC surface |
-| Celery/`maestro` worker | `django-tasks-db` in PostgreSQL + `manage.py agari_worker` |
-| Hand-rolled RBAC in `auth.py` | `apps/core` permission registry + membership rows, mirrored into Django Groups/Permissions, with [custom roles managed in the admin](docs/rbac.md#roles-and-permissions-in-the-admin) |
-| Flask-RESTX route decorators | DRF views with the *same* paths and payloads, pinned by tests |
+* **`apps/*`** — one Django app per domain: accounts, organisations, projects,
+  pathogens, submissions, storage, search, invites, activity, jobs.
+* **Auth** — Django users with JWT (SimpleJWT) behind a Keycloak-compatible OIDC
+  surface (`/protocol/openid-connect/*`), so existing clients need no changes.
+* **RBAC** — the permission registry in `apps/core`, evaluated against
+  organisation/project membership rows and mirrored into Django Groups for the
+  admin (`manage.py sync_roles` runs on every migrate).
+* **Work** — `django-tasks-db` in PostgreSQL, drained by `manage.py agari_worker`
+  (sequence splitting, reindexing, email).
+* **Storage** — S3/MinIO through presigned URLs; uploads never pass through
+  Django.
 
-The HTTP surface is a compatibility contract: the React client is unchanged, so
-every legacy endpoint keeps its path, its payload and its status codes.
-[`tests/test_url_contract.py`](tests/test_url_contract.py) reads `agari-folio/app.py`
-and fails if a single legacy route stops resolving.
+The HTTP surface is a contract: paths, payloads and status codes are pinned by
+[`tests/test_url_contract.py`](tests/test_url_contract.py) (which reads
+`agari-folio/app.py`) and `tests/test_platform_api.py`.
 
 ## Quick start
 
@@ -59,9 +60,32 @@ Useful entry points:
 | --- | --- |
 | `/admin/` | Unfold admin (users, organisations, projects, roles & permissions) |
 | `/docs/`, `/redoc/`, `/api/schema/` | OpenAPI 3 schema and UIs (`AGARI_PUBLIC_DOCS` in production) |
-| `/info/health`, `/info/health/db` | health endpoints used by the chart probes |
+| `/info/health`, `/info/health/db`, `/info/version` | health probes used by the chart, and the release version |
 | `/info/permissions`, `/info/whoami` | the permission → roles mapping and the caller's roles |
 | `/protocol/openid-connect/token`, `/.well-known/openid-configuration` | Keycloak-compatible login (no realm segment) |
+
+## API endpoints
+
+All routes are served from the site root (no `/api` prefix).
+
+| Group | Endpoints |
+| --- | --- |
+| Health & info | `GET /info/health`, `GET /info/health/db`, `GET /info/version`, `GET /info/whoami`, `POST /info/userid`, `GET /info/permissions`, `GET /info/permissions/meta`, `POST /info/permissions/check` |
+| Login & tokens | `POST /users/token`, `POST /users/refresh-token`, `POST /users/password`, `PUT /users/email` |
+| OIDC (Keycloak-compatible) | `GET /.well-known/openid-configuration`, `POST /protocol/openid-connect/token`, `POST /protocol/openid-connect/token/introspect`, `GET /protocol/openid-connect/userinfo`, `GET /protocol/openid-connect/certs`, `GET /magic-link` |
+| Users | `GET/POST /users/`, `GET/PUT/POST/DELETE /users/<id>`, `DELETE /users/<id>/hard-delete`, `GET /users/<id>/roles` |
+| Organisations | `GET/POST /organisations/`, `GET/PUT/DELETE /organisations/<id>`, `GET/POST /organisations/<id>/members`, `GET /organisations/<id>/members/<user_id>`, `DELETE /organisations/members`, `POST /organisations/<id>/owner` |
+| Projects | `GET/POST /projects/`, `GET/PUT/DELETE /projects/<id>`, `POST /projects/<id>/restore`, `GET/POST /projects/<id>/users`, `DELETE /projects/<id>/users/<user_id>`, `GET /projects/<id>/members/<user_id>` |
+| Pathogens & schemas | `GET/POST /pathogens/`, `GET/PUT/DELETE /pathogens/<id>`, `POST /pathogens/<id>/restore`, `GET/POST /schemas/`, `GET /schemas/<id>` |
+| Submissions | `GET/POST /projects/<id>/submissions2`, `GET/PUT/DELETE /projects/<id>/submissions2/<sid>`, `GET /projects/<id>/submissions/<sid>/isolates[/<iid>]`, `POST .../upload2`, `DELETE .../files2/<fid>`, `POST .../overwrite`, `GET/POST .../validate2`, `POST .../publish2`, `POST .../unpublish2` |
+| Search & download | `POST /search/`, `POST /search/reindex`, `POST /search/reindex/<sid>`, `POST /download/isolates`, `POST /download/query` |
+| Invites | `GET/DELETE /invites/project/<pid>` and `.../<user_id>`, `GET/DELETE /invites/organisation/<oid>` and `.../<user_id>`, `POST /invites/project/<token>/accept`, `POST /invites/organisation/<token>/accept`, `POST /invites/email/<token>/confirm`, `POST /invites/login/<token>/accept` |
+| Activity & jobs | `GET /activity-log/<resource_id>`, `GET /admin/stats`, `GET /admin/jobs`, `GET/POST/DELETE /admin/jobs/<job_id>` |
+| API docs | `GET /docs/`, `GET /redoc/`, `GET /api/schema/` |
+| Admin UI | `/admin/` (Unfold) |
+
+`submissions2` and the `.../submissions/<sid>/...` spellings are both live — the
+client calls both, so they must not be unified.
 
 ## Development
 
@@ -74,18 +98,29 @@ uv run manage.py agari_worker --queue-name submissions,search
 ```
 
 The test suite is the specification: `tests/test_rbac.py` and
-`tests/test_permission_registry.py` pin the RBAC behaviour against the legacy
-`auth.py`, `tests/test_platform_api.py` pins the endpoint payloads, and
+`tests/test_permission_registry.py` pin the RBAC behaviour, and
 `tests/test_settings_contract.py` pins the deployment environment contract.
 
-## Documentation
+## Releasing
 
-* [docs/architecture.md](docs/architecture.md) — components, data model, request lifecycle.
-* [docs/rbac.md](docs/rbac.md) — the permission registry, roles, scopes, the admin screens and how to add a permission.
-* [docs/api-compatibility.md](docs/api-compatibility.md) — endpoint inventory, legacy endpoint mapping.
-* [docs/deployment.md](docs/deployment.md) — image, Helm chart, environment variables, RS256, backups.
-* [docs/deviations.md](docs/deviations.md) — every intentional difference from the legacy system.
-* [docs/adr/](docs/adr) — decisions and their rationale.
+The version lives in exactly one place: `[project].version` in `pyproject.toml`,
+read at runtime by `config/version.py`. `GET /info/version`, `GET /info/health`,
+`GET /` and the OpenAPI schema (`/docs/`, `/api/schema/`) all report it;
+`tests/test_version_contract.py` pins it to valid semver.
+
+To cut a release:
+
+1. Bump `version` in `pyproject.toml` — semver: **patch** for fixes, **minor**
+   for new endpoints or fields, **major** for breaking path/payload/status
+   changes.
+2. `uv run pytest` and `uv run ruff check`.
+3. Commit, then tag: `git tag v0.3.0 && git push origin --tags`.
+
+## Deployment
+
+Image, Helm chart, environment variables, RS256 keys and backups are covered in
+[docs/deployment.md](docs/deployment.md); the chart itself lives in
+`agari-stack/charts/`.
 
 ## Repository layout
 
@@ -101,7 +136,7 @@ apps/storage/          S3 keys and presigned URLs
 apps/search/           Elasticsearch client, indexing, reindex tasks
 apps/invites/          invitation tokens and email templates
 apps/activity/         activity log
-apps/jobs/             legacy /admin/jobs + /admin/stats compatibility views
+apps/jobs/             /admin/jobs + /admin/stats views
 deploy/docker/         local full stack (compose)
 deploy/helm/agari/     Kubernetes chart (see its own README)
 tests/                 compatibility + RBAC test suite

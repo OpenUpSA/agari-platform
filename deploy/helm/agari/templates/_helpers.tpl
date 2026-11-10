@@ -148,7 +148,6 @@ DJANGO_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
 DJANGO_SECURE_SSL_REDIRECT: {{ .Values.config.secureSslRedirect | quote }}
 DJANGO_SECURE_HSTS_SECONDS: {{ .Values.config.hstsSeconds | int64 | quote }}
 ENVIRONMENT: {{ .Values.config.environment | quote }}
-API_VERSION: {{ .Values.config.apiVersion | quote }}
 SITE_URL: {{ include "agari.siteUrl" . | quote }}
 FRONTEND_URL: {{ .Values.config.frontendUrl | quote }}
 CORS_ALLOWED_ORIGINS: {{ include "agari.corsAllowedOrigins" . | quote }}

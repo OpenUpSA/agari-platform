@@ -1,6 +1,6 @@
-"""Pagination helpers producing the legacy envelope.
+"""Pagination helpers producing the standard list envelope.
 
-The Flask API returned::
+List endpoints return::
 
     {
         "projects": [...],
@@ -12,7 +12,7 @@ The Flask API returned::
     }
 
 and ``limit = min(int(request.args["limit"] or 20), 100)`` with a ``page``
-default of ``1``. ``PaginationInfo`` reproduces that, and
+default of ``1``. ``PaginationInfo`` produces the metadata block, and
 :func:`paginate_queryset` is a drop-in for the request plumbing.
 """
 
@@ -72,7 +72,7 @@ class PaginationInfo:
 def parse_pagination_params(
     request: HttpRequest, *, default_limit: int = DEFAULT_LIMIT, max_limit: int = MAX_LIMIT
 ) -> tuple[int, int, int]:
-    """Return ``(page, limit, offset)`` or raise a 400 in the legacy format."""
+    """Return ``(page, limit, offset)`` or raise a 400."""
     try:
         page = int(request.GET.get("page", 1))
         limit = min(int(request.GET.get("limit", default_limit)), max_limit)
@@ -99,6 +99,6 @@ def paginate_queryset(
         page_obj = paginator.page(page)
         items: Sequence[Any] = list(page_obj.object_list)
     except EmptyPage:
-        # Legacy behaviour: an out-of-range page is an empty list, not a 404.
+        # An out-of-range page is an empty list, not a 404.
         items = []
     return items, PaginationInfo(page=page, limit=limit, total_count=total_count)

@@ -1,8 +1,4 @@
-"""Account and authentication endpoints.
-
-Every path here existed in the legacy Flask service with the same method,
-request body and response shape, except where marked *additive*.
-"""
+"""Account and authentication endpoints."""
 
 from __future__ import annotations
 
@@ -47,7 +43,7 @@ User = get_user_model()
 
 
 class WhoAmIView(AgariPermissionMixin, APIView):
-    """``GET /info/whoami``."""
+    """GET /info/whoami — get current user information from JWT token."""
 
     authentication_required = True
 
@@ -56,7 +52,7 @@ class WhoAmIView(AgariPermissionMixin, APIView):
 
 
 class UserIDByEmailView(AgariPermissionMixin, APIView):
-    """``POST /info/userid`` — resolve an email to a user id. Public, as before."""
+    """POST /info/userid — resolve an email to a user id (public)."""
 
     #: Public: the login screen resolves an email to an id before authenticating.
     public = True
@@ -93,12 +89,7 @@ class UserIDByEmailView(AgariPermissionMixin, APIView):
 
 
 class TokenObtainPairView(APIView):
-    """``POST /users/token`` — direct login (email + password).
-
-    *Additive*: the legacy app delegated this to Keycloak's token endpoint. The
-    OIDC equivalent is ``POST /protocol/openid-connect/token``; this route answers
-    with the same body so a client can use either.
-    """
+    """POST /users/token — direct login (email + password)."""
 
     #: Public: this *is* the login.
     public = True
@@ -130,7 +121,7 @@ class TokenObtainPairView(APIView):
 
 
 class TokenRefreshView(AgariPermissionMixin, APIView):
-    """``POST /users/refresh-token`` — body ``{"refresh_token": "..."}``."""
+    """POST /users/refresh-token — exchange a refresh token for a new access token."""
 
     #: Public: authority is the refresh token itself.
     public = True
@@ -166,7 +157,7 @@ class TokenRefreshView(AgariPermissionMixin, APIView):
 
 
 class UserListCreateView(AgariPermissionMixin, APIView):
-    """``GET /users/`` and ``POST /users/``."""
+    """GET /users/ — list users. POST /users/ — invite a new user by email."""
 
     agari_permissions = {"GET": "system_admin_access", "POST": "create_user"}
 
@@ -201,9 +192,9 @@ class UserListCreateView(AgariPermissionMixin, APIView):
 
 
 class UserDetailView(AgariPermissionMixin, APIView):
-    """``GET``/``PUT``/``POST``/``DELETE`` on ``/users/<user_id>``.
+    """GET/PUT/POST/DELETE /users/<user_id> — view, edit, disable or enable a user.
 
-    ``GET`` allows self-view; the other verbs need ``manage_users``.
+    GET allows self-view; the other verbs need manage_users.
     """
 
     authentication_required = True
@@ -289,7 +280,7 @@ class UserDetailView(AgariPermissionMixin, APIView):
 
 
 class UserHardDeleteView(AgariPermissionMixin, APIView):
-    """``DELETE /users/<user_id>/hard-delete``."""
+    """DELETE /users/<user_id>/hard-delete — permanently delete a user."""
 
     agari_permission = "manage_users"
 
@@ -305,7 +296,7 @@ class UserHardDeleteView(AgariPermissionMixin, APIView):
 
 
 class UserRolesView(AgariPermissionMixin, APIView):
-    """``GET /users/<user_id>/roles`` — *additive*, the RBAC view of a user."""
+    """GET /users/<user_id>/roles — roles and memberships of a user."""
 
     agari_permission = "view_users"
 
@@ -345,7 +336,7 @@ class UserRolesView(AgariPermissionMixin, APIView):
 
 
 class PasswordChangeView(AgariPermissionMixin, APIView):
-    """``POST /users/password`` — *additive* self-service password change."""
+    """POST /users/password — change your own password."""
 
     authentication_required = True
 
@@ -362,7 +353,7 @@ class PasswordChangeView(AgariPermissionMixin, APIView):
 
 
 class UserEmailChangeView(AgariPermissionMixin, APIView):
-    """``PUT /users/email`` — request an email change via a confirmation link."""
+    """PUT /users/email — request an email change via a confirmation link."""
 
     authentication_required = True
 

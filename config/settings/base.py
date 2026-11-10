@@ -13,6 +13,7 @@ from pathlib import Path
 import environ
 
 from config.jwt_keys import key_id, public_key_from, read_key
+from config.version import VERSION  # release version, read from pyproject.toml
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -200,20 +201,19 @@ PASSWORD_HASHERS = [
 # ---------------------------------------------------------------------------
 # Platform identity
 # ---------------------------------------------------------------------------
-API_VERSION = env("API_VERSION", default="2.0.0")
 ENVIRONMENT = env("ENVIRONMENT", default="development")
 SITE_URL = env("SITE_URL").rstrip("/")
 FRONTEND_URL = env("FRONTEND_URL", default="").rstrip("/")
 
-#: Legacy ``X-User-Id`` header support. Off by default: that header allowed
-#: unauthenticated impersonation in the Flask service. Enable only during a
-#: migration window, and only on an isolated network.
+#: ``X-User-Id`` impersonation header. Off by default: it lets a request act as
+#: the named user without a token. Enable only during a migration window, and
+#: only on an isolated network.
 AGARI_ALLOW_USER_ID_HEADER = env.bool("AGARI_ALLOW_USER_ID_HEADER", default=False)
 
-#: The legacy ``/admin/stats`` and ``/admin/jobs`` JSON endpoints. The Flask
-#: service always served them (``system_admin_access``-gated), and the React
-#: dashboard reads them, so they are on by default; set this to ``False`` to
-#: hide them. The Unfold admin at ``/admin/`` is unaffected either way.
+#: The ``/admin/stats`` and ``/admin/jobs`` JSON endpoints. They are
+#: ``system_admin_access``-gated and the React dashboard reads them, so they are
+#: on by default; set this to ``False`` to hide them. The Unfold admin at
+#: ``/admin/`` is unaffected either way.
 AGARI_EXPOSE_ADMIN_API = env.bool("AGARI_EXPOSE_ADMIN_API", default=True)
 
 #: Serve ``/api/schema/``, ``/docs/`` and ``/redoc/`` without a token. Defaults to
@@ -389,11 +389,8 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "AGARI Platform API",
-    "DESCRIPTION": (
-        "Genomics data management API. Replaces the agari-folio (Flask) service "
-        "and the Keycloak identity provider with a single Django application."
-    ),
-    "VERSION": "2.0.0",
+    "DESCRIPTION": "Genomics data management API: submission, validation and search.",
+    "VERSION": VERSION,
     "SERVE_INCLUDE_SCHEMA": False,
     "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
     "DEFAULT_SCHEMA_CLASS": "apps.core.schema.AgariAutoSchema",

@@ -186,7 +186,7 @@ annotated master list and the chart README has the values mapping. The groups:
 
 | Group | Variables | Notes |
 | --- | --- | --- |
-| Core | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_TIME_ZONE`, `SITE_URL`, `FRONTEND_URL`, `ENVIRONMENT`, `API_VERSION` | `SITE_URL` is used to build invite links |
+| Core | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_TIME_ZONE`, `SITE_URL`, `FRONTEND_URL`, `ENVIRONMENT` | `SITE_URL` is used to build invite links |
 | Security | `DJANGO_CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`, `DJANGO_SECURE_SSL_REDIRECT`, `DJANGO_SECURE_HSTS_SECONDS` | prod settings only; keep TLS termination in mind |
 | Database | `DATABASE_URL` **or** `DB_NAME`/`DB_USER`/`DB_PASSWORD`/`DB_HOST`/`DB_PORT`, `DB_CONN_MAX_AGE` | `DATABASE_URL` wins |
 | Object storage | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_PUBLIC_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`, `OBJECT_STORAGE_USE_SSL` | the bucket must exist (Compose bootstraps it, the chart does not) |

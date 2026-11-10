@@ -22,6 +22,7 @@ from apps.core.enums import OrgRole, Privacy, ProjectRole
 from apps.core.permissions import PERMISSIONS
 from apps.core.roles import SYSTEM_ADMIN_GROUP, sync_roles
 from apps.invites.models import Invitation, hash_token
+from config.version import VERSION
 from tests.conftest import PlatformAPIClient, add_project_member
 
 pytestmark = pytest.mark.django_db
@@ -64,7 +65,7 @@ def test_health_is_public(api):
     response = api.get("/info/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy"}
+    assert response.json() == {"status": "healthy", "version": VERSION}
 
 
 def test_database_health_is_public(api):

@@ -2,12 +2,11 @@
 
 Design goals
 ------------
-1. **Behavioural parity** with ``agari-folio/auth.py:user_has_permission`` so the
-   React client sees identical allow/deny decisions and an identical
-   ``/info/permissions/check`` debug payload.
+1. **A debuggable decision**: every check resolves to allow/deny plus a
+   ``/info/permissions/check`` payload the client can render.
 2. **Idiomatic Django**: roles are modelled as ordinary membership rows
-   (``OrganisationMembership`` / ``ProjectMembership``) instead of Keycloak
-   attributes, and the registry is mirrored into Django ``Permission`` +
+   (``OrganisationMembership`` / ``ProjectMembership``), and the registry is
+   mirrored into Django ``Permission`` +
    ``Group`` rows (see ``apps.core.management.commands.sync_roles``) so
    ``user.has_perm()``, the admin, and Unfold's sidebar gating all work the way
    Django expects. Global roles — including any custom role an administrator
@@ -18,14 +17,14 @@ Design goals
    *which permissions exist* lives — the registry in
    :mod:`apps.core.permissions`. Nothing can edit grants at runtime.
 
-Evaluation order — the legacy order with one addition at step 3:
+Evaluation order:
 
 0. Undefined permission -> deny.
 1. ``system-admin`` -> grant (bypasses every other check).
 2. ``view_project_submissions`` on a ``public`` project -> grant to any
    authenticated user (implicit viewer).
 3. **Global roles** -> a global role held through Django group membership grants
-   site-wide. The legacy system had no such roles; this step is what makes a
+   site-wide. This step is what makes a
    global registry role (``agari-service-account``) effective without an
    organisation or project to scope it to. Scoped roles
    (``agari-org-*`` / ``attr-project-*``) are never granted this way — their
@@ -106,7 +105,7 @@ class PermissionDecision:
         return self.granted
 
     def as_details(self) -> dict[str, Any]:
-        """The legacy ``access_details`` shape returned by ``/info/permissions/check``."""
+        """The ``access_details`` shape returned by ``/info/permissions/check``."""
         return {
             "permission_checked": self.permission,
             "checks_performed": list(self.checks_performed),
@@ -194,7 +193,7 @@ def _pk(value: Any) -> str | None:
 
 
 def roles_for(user: Any, organisation: Any | None = None, project: Any | None = None) -> list[str]:
-    """Every legacy role identifier the user holds.
+    """Every role identifier the user holds.
 
     With no scope given this returns the union across all memberships, which is
     what ``/info/whoami`` reports.
@@ -252,8 +251,8 @@ def roles_for(user: Any, organisation: Any | None = None, project: Any | None = 
 def project_ids_for_user(user: Any, role: ProjectRole | str) -> list[str]:
     """Project ids where ``user`` holds ``role``.
 
-    Mirrors the legacy Keycloak user attributes (``project-admin`` etc.) so
-    ``/info/whoami`` keeps returning the same ``attributes`` shape.
+    Populates the ``project-admin``-style attributes that ``/info/whoami``
+    returns.
     """
     if not getattr(user, "is_authenticated", False):
         return []
@@ -269,7 +268,7 @@ def project_ids_for_user(user: Any, role: ProjectRole | str) -> list[str]:
 
 
 def user_attributes(user: Any) -> dict[str, list[str]]:
-    """The legacy ``attributes`` block of ``/info/whoami``."""
+    """The ``attributes`` block of ``/info/whoami``."""
     return {
         "project-admin": project_ids_for_user(user, ProjectRole.ADMIN),
         "project-contributor": project_ids_for_user(user, ProjectRole.CONTRIBUTOR),
@@ -280,8 +279,7 @@ def user_attributes(user: Any) -> dict[str, list[str]]:
 def accessible_project_ids(user: Any) -> list[str]:
     """Projects ``user`` may see, as strings.
 
-    The union of two things the legacy service asked Keycloak for separately
-    (``get_user_projects`` and ``get_user_organisation_projects``):
+    The union of two sets:
 
     * projects the user is a member of, whatever their role;
     * projects belonging to an organisation the user is a member of — which is
@@ -439,10 +437,8 @@ class PermissionEngine:
         )
 
         # 0a. A permission with an empty role list is public: everyone holds it,
-        #     including anonymous callers. (The legacy engine denied these, but
-        #     then never wrapped the corresponding endpoints in a permission
-        #     check — an empty list reads as "public" to API consumers, so the
-        #     new engine makes that explicit instead of encoding it as "denied".)
+        #     including anonymous callers — an empty list reads as "public" to API
+        #     consumers.
         if not required_roles:
             checks.append("public_permission_check")
             return replace(

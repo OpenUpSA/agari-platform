@@ -5,8 +5,8 @@ grant them — that mapping is part of the published API contract. This module
 mirrors it into ordinary Django rows so the RBAC setup is visible and auditable
 in the Unfold admin, and so Django's own authorisation primitives keep working:
 
-* one ``auth.Group`` per role (name = the legacy role identifier, which matches
-  the Keycloak group names the old system used);
+* one ``auth.Group`` per role (name = the role identifier, e.g.
+  ``agari-org-owner``);
 * one ``auth.Permission`` per registry entry, attached to
   ``core.PermissionDefinition``;
 * ``user.has_perm("core.create_project")`` therefore behaves exactly as a
@@ -61,7 +61,7 @@ __all__ = [
     "sync_roles",
 ]
 
-#: The role that bypasses every check, as ``system-admin`` did in Keycloak.
+#: The role that bypasses every check.
 SYSTEM_ADMIN_GROUP = str(Role.SYSTEM_ADMIN)
 
 #: ``auth`` model permissions the system administrator needs in the admin UI:
@@ -78,7 +78,7 @@ def admin_model_permission_ids() -> set[int]:
 
     Every permission belonging to the platform's own apps (``apps.*``), the apps
     an administrator operates (see :data:`ADMIN_OPERATED_APP_LABELS`) and the
-    ``auth.Group`` ones: the registry only mirrors the legacy *API* permissions,
+    ``auth.Group`` ones: the registry only mirrors the *API* permissions,
     none of which the admin ever evaluates.
     """
     app_labels = [

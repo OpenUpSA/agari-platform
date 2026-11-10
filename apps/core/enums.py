@@ -1,9 +1,8 @@
 """Domain enumerations shared across the platform.
 
-Role identifiers deliberately keep the legacy Keycloak spelling
-(``agari-org-owner``, ``attr-project-admin``, ...) because they are part of the
-public API contract: ``GET /info/permissions`` returns the permission registry
-verbatim and the React client maps over those strings.
+Role identifiers are part of the public API contract: ``GET /info/permissions``
+returns the permission registry as-is and the React client maps over those
+strings, so ``agari-org-owner``, ``attr-project-admin``, ... are fixed spellings.
 """
 
 from __future__ import annotations
@@ -28,26 +27,26 @@ class SharingPolicy(models.TextChoices):
 class OrgRole(models.TextChoices):
     """Roles a user can hold *within one organisation*.
 
-    The values are the strings the legacy API used in request bodies and that
-    the React client still sends (``role: "org-admin"``); ``Role.from_org_role``
-    maps them to the legacy ``agari-org-*`` role identifiers.
+    The values are the strings the client sends in request bodies
+    (``role: "org-admin"``); ``Role.from_org_role`` maps them to the
+    ``agari-org-*`` role identifiers.
     """
 
     OWNER = "org-owner", "Owner"
     ADMIN = "org-admin", "Admin"
     CONTRIBUTOR = "org-contributor", "Contributor"
     VIEWER = "org-viewer", "Viewer"
-    #: Retained for API compatibility: a project-only collaborator used to be
-    #: tagged with this org role so they could see the owning organisation.
-    #: Project memberships make that unnecessary now, and it grants nothing.
+    #: Retained for API compatibility: a project-only collaborator used to carry
+    #: this org role so they could see the owning organisation. Project
+    #: memberships make it unnecessary now, and it grants nothing.
     PARTIAL = "org-partial", "Partial member"
 
 
 class ProjectRole(models.TextChoices):
     """Roles a user can hold *within one project*.
 
-    These strings double as the legacy Keycloak attribute names
-    (``project-admin: [<project id>]``) that ``/info/whoami`` re-emits.
+    These strings double as the attribute names (``project-admin: [<project
+    id>]``) that ``/info/whoami`` re-emits.
     """
 
     ADMIN = "project-admin", "Admin"
@@ -55,9 +54,8 @@ class ProjectRole(models.TextChoices):
     VIEWER = "project-viewer", "Viewer"
 
 
-#: Human labels written into the activity log. Verbatim from the legacy
-#: ``PROJECT_ROLE_MAPPING`` / ``ORG_ROLE_MAPPING`` in ``helpers.py`` — including
-#: the lower-case ``viewer``, which the client already renders today.
+#: Human labels written into the activity log — including the lower-case
+#: ``viewer``, which the client already renders today.
 PROJECT_ROLE_LABELS: dict[str, str] = {
     ProjectRole.ADMIN: "Admin",
     ProjectRole.CONTRIBUTOR: "Contributor",
@@ -82,10 +80,7 @@ def org_role_label(role: str) -> str:
 
 
 class Role(StrEnum):
-    """Role identifiers as used by the permission registry.
-
-    These are the strings the legacy system emitted, kept for API parity.
-    """
+    """Role identifiers as used by the permission registry."""
 
     SYSTEM_ADMIN = "system-admin"
 
@@ -170,8 +165,8 @@ class IsolateStatus(models.TextChoices):
     """Workflow state of a single isolate.
 
     Sequence-check failures keep ``status="error"`` and carry the reason in
-    ``seq_error`` rather than in ``error``, exactly as the legacy service did:
-    the React client distinguishes the two by which column is populated.
+    ``seq_error`` rather than in ``error``: the React client distinguishes the two
+    by which column is populated.
     """
 
     PENDING = "pending", "Pending"
@@ -188,9 +183,8 @@ class FileType(models.TextChoices):
 class ActivityType(models.TextChoices):
     """Values for ``ActivityLog.log_type``.
 
-    Free text in the database: the legacy service wrote the strings below from
-    ``app.py``, and existing rows must keep rendering, so the field carries these
-    as *choices* rather than as a constraint.
+    Free text in the database: existing rows must keep rendering, so the field
+    carries these as *choices* rather than as a constraint.
     """
 
     # Organisation events
@@ -216,7 +210,7 @@ class ActivityType(models.TextChoices):
     # User and data events
     USER_EMAIL_CHANGED = "user_email_changed", "Email address changed"
     DATA_DOWNLOAD = "data_download", "Data downloaded"
-    # Invitation lifecycle (the legacy app had no way to record these)
+    # Invitation lifecycle
     INVITATION_REVOKED = "invitation_revoked", "Invitation revoked"
 
 
@@ -224,7 +218,7 @@ class InvitationType(models.TextChoices):
     ORGANISATION = "organisation", "Organisation"
     PROJECT = "project", "Project"
     EMAIL_CHANGE = "email_change", "Email change"
-    #: A one-time sign-in link, replacing the Keycloak magic-link extension.
+    #: A one-time sign-in link.
     LOGIN = "login", "Sign-in link"
 
 

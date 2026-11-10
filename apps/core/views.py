@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.conf import settings
 from django.db import connections
 from django.db.utils import OperationalError
 from django.http import JsonResponse
@@ -24,7 +25,7 @@ from .rbac import PermissionEngine
 
 
 class HealthView(AgariPermissionMixin, APIView):
-    """``GET /info/health``."""
+    """GET /info/health — check application health status."""
 
     #: Public: this is the Kubernetes liveness/readiness probe.
     public = True
@@ -32,11 +33,11 @@ class HealthView(AgariPermissionMixin, APIView):
     permission_classes = [AllowAny]
 
     def get(self, request: Request) -> Response:
-        return Response({"status": "healthy"})
+        return Response({"status": "healthy", "version": settings.VERSION})
 
 
 class DatabaseHealthView(AgariPermissionMixin, APIView):
-    """``GET /info/health/db``."""
+    """GET /info/health/db — check database connectivity."""
 
     #: Public: deep health probe.
     public = True
@@ -59,8 +60,20 @@ class DatabaseHealthView(AgariPermissionMixin, APIView):
         return Response({"status": "healthy"})
 
 
+class VersionView(AgariPermissionMixin, APIView):
+    """GET /info/version — the release version of the platform."""
+
+    #: Public: harmless, and useful for ops and client diagnostics.
+    public = True
+    authentication_classes: list[Any] = []
+    permission_classes = [AllowAny]
+
+    def get(self, request: Request) -> Response:
+        return Response({"version": settings.VERSION})
+
+
 class PermissionsView(AgariPermissionMixin, APIView):
-    """``GET /info/permissions`` — the registry: permission -> granting roles."""
+    """GET /info/permissions — the registry: permission -> granting roles."""
 
     authentication_required = True
 
@@ -69,10 +82,10 @@ class PermissionsView(AgariPermissionMixin, APIView):
 
 
 class PermissionMetadataView(AgariPermissionMixin, APIView):
-    """``GET /info/permissions/meta`` — scopes, plus role vocabularies.
+    """GET /info/permissions/meta — scopes, plus role vocabularies.
 
-    An additive endpoint (the legacy API had no equivalent). Useful for building
-    role pickers without hardcoding the vocabulary in the client.
+    Useful for building role pickers without hardcoding the vocabulary in the
+    client.
     """
 
     authentication_required = True
@@ -89,7 +102,7 @@ class PermissionMetadataView(AgariPermissionMixin, APIView):
 
 
 class PermissionsCheckView(AgariPermissionMixin, APIView):
-    """``POST /info/permissions/check`` — dry-run a permission decision.
+    """POST /info/permissions/check — dry-run a permission decision.
 
     Request body: ``{"permission": "...", "resource_type": "project", "resource_id": "..."}``
     """

@@ -24,8 +24,7 @@ user_urlpatterns = [
     path("<uuid:user_id>/roles", views.UserRolesView.as_view(), name="user-roles"),
 ]
 
-#: Mounted at the site root; replaces Keycloak. There is no realm — AGARI is a
-#: single-tenant system, so the OIDC surface lives directly under ``SITE_URL``.
+#: Mounted at the site root — the OIDC surface, with no realm segment.
 oidc_urlpatterns = [
     path(
         ".well-known/openid-configuration",

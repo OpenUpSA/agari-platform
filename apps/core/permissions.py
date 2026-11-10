@@ -1,18 +1,16 @@
 """The AGARI permission registry.
 
-This is a **verbatim** port of ``agari-folio/permissions.py``. Permission names
-and the role identifiers used in their role lists are part of the public API
-contract: ``GET /info/permissions`` returns this mapping as-is and the React
-client keys off these exact strings. Do not rename anything here without a
-coordinated frontend release.
+Permission names and the role identifiers used in their role lists are part of
+the public API contract: ``GET /info/permissions`` returns this mapping as-is and
+the React client keys off these exact strings. Do not rename anything here
+without a coordinated frontend release.
 
 An empty role list means "no roles required", i.e. the permission is held by
 anonymous callers as well (see ``view_pathogens`` / ``view_projects``).
 
-One role is a platform addition rather than a port: ``agari-service-account``,
-which a ``client_credentials`` token holds and which exists so a machine client
-can mint a sign-in link (``create_user``) without being an administrator. See
-``docs/deviations.md``.
+One role is a platform addition: ``agari-service-account``, which a
+``client_credentials`` token holds and which exists so a machine client can mint
+a sign-in link (``create_user``) without being an administrator.
 """
 
 from __future__ import annotations
@@ -179,14 +177,13 @@ PERMISSIONS: Mapping[str, tuple[Role, ...]] = MappingProxyType(
 PERMISSION_NAMES: tuple[str, ...] = tuple(PERMISSIONS)
 
 #: Permissions with no role requirement. Held by everyone, including anonymous
-#: callers, exactly as the legacy registry behaved.
+#: callers.
 PUBLIC_PERMISSIONS: frozenset[str] = frozenset(
     name for name, roles in PERMISSIONS.items() if not roles
 )
 
 #: Permissions that any authenticated user holds implicitly on a ``public``
-#: resource. The legacy implementation special-cased exactly this one
-#: permission; the set is kept at parity on purpose.
+#: resource. Deliberately just this one permission.
 PUBLIC_RESOURCE_PERMISSIONS: frozenset[str] = frozenset({"view_project_submissions"})
 
 # ---------------------------------------------------------------------------

@@ -1,8 +1,6 @@
-"""JSON rendering that matches the legacy API byte-for-byte.
+"""JSON rendering with AGARI's date and number formats.
 
-The Flask app installed :class:`CustomJSONEncoder` which emitted datetimes as
-``"%Y-%m-%d %H:%M:%S"``, dates as ``"%Y-%m-%d"`` and ``Decimal`` as ``float``.
-Serializers pick this up through ``REST_FRAMEWORK["DATETIME_FORMAT"]``, but
+Serializers pick these up through ``REST_FRAMEWORK["DATETIME_FORMAT"]``, but
 values placed into responses as *raw Python objects* bypass that, so the encoder
 is duplicated here.
 """
@@ -19,7 +17,7 @@ from rest_framework.renderers import JSONRenderer
 
 __all__ = ["AgariJSONEncoder", "AgariJSONRenderer"]
 
-#: The row of the legacy encoder. Do not change without a frontend release.
+#: The response formats. Do not change without a frontend release.
 DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DATE_FORMAT = "%Y-%m-%d"
 

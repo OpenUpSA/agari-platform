@@ -1,14 +1,12 @@
 """The AGARI user model.
 
-Field names deliberately follow the legacy Keycloak user profile (``name``,
-``surname``, ``title``, ``bio``, ``preferences``, ``accepted_terms``) rather than
-Django's ``first_name``/``last_name``, because ``/info/whoami`` and
-``PUT /users/<id>`` expose those exact keys to the frontend. ``first_name`` and
-``last_name`` remain available as aliases for Django's own admin and tooling.
+Field names (``name``, ``surname``, ``title``, ``bio``, ``preferences``,
+``accepted_terms``) are the keys ``/info/whoami`` and ``PUT /users/<id>``
+expose to the frontend; ``first_name`` and ``last_name`` remain as aliases for
+Django's admin and tooling.
 
-Authentication is by email. ``username`` still exists (and defaults to the email
-address) because it is part of the legacy payload and is used as the Keycloak
-``preferred_username`` claim.
+Authentication is by email. ``username`` still exists (defaulting to the email
+address) and is used as the ``preferred_username`` claim.
 """
 
 from __future__ import annotations

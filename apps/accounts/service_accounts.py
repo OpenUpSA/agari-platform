@@ -1,13 +1,9 @@
 """Service accounts: the user a machine client signs in as.
 
-Keycloak gave every confidential client a *service account* — a user the
-``client_credentials`` grant authenticated as, whose role mappings decided what
-the resulting token could do. Without one there is no ``sub`` to put in the
-token, and every call made with it fails (``Token contained no recognizable
-user identification``).
-
-Here the service account is an ordinary ``User`` row, so a machine token travels
-exactly the same authorisation path as a human one (:mod:`apps.core.rbac`):
+``client_credentials`` must authenticate as *some* user so the token carries a
+``sub``. Here the service account is an ordinary ``User`` row, so a machine
+token travels the same authorisation path as a human one
+(:mod:`apps.core.rbac`):
 
 =========================  =======================================================
 ``username``               ``service-account-<client_id>``
@@ -19,11 +15,10 @@ receive mail — and the account is flagged ``is_service_account``, which keeps 
 out of the user directory and keeps the sign-in endpoints from issuing a session
 for it. Roles come from configuration (:setting:`KEYCLOAK_SERVICE_ACCOUNT_ROLES`)
 and are granted as Django group membership, the platform's mechanism for *global*
-roles; see ``docs/rbac.md``.
+roles.
 
-Grants are **seeded, never revoked**: the settings decide what a client is given,
-while removing a role is an administrator's decision in the admin — exactly as
-``sync_roles`` never revokes a role membership it did not create.
+Grants are **seeded, never revoked**: the settings decide what a client is given;
+removing a role is an administrator's decision in the admin.
 """
 
 from __future__ import annotations

@@ -16,12 +16,14 @@ from .views import (
     PermissionMetadataView,
     PermissionsCheckView,
     PermissionsView,
+    VersionView,
 )
 
 #: Routes contributed by the core app under ``/info/``.
 info_urlpatterns = [
     path("health", HealthView.as_view(), name="health"),
     path("health/db", DatabaseHealthView.as_view(), name="health-db"),
+    path("version", VersionView.as_view(), name="version"),
     path("permissions", PermissionsView.as_view(), name="permissions"),
     path("permissions/meta", PermissionMetadataView.as_view(), name="permissions-meta"),
     path("permissions/check", PermissionsCheckView.as_view(), name="permissions-check"),

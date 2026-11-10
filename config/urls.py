@@ -50,11 +50,11 @@ from apps.submissions import urls as submissions_urls
 
 
 def root_view(request):
-    """``GET /`` — a tiny discovery document (the legacy app served docs here)."""
+    """``GET /`` — a tiny discovery document."""
     return JsonResponse(
         {
             "name": "AGARI Platform API",
-            "version": settings.API_VERSION,
+            "version": settings.VERSION,
             "documentation": "/docs/",
             "schema": "/api/schema/",
             "health": "/info/health",

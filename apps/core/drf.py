@@ -13,14 +13,13 @@ permission class so the declaration is always enforced::
         authentication_required = True
 
     class PathogenListView(AgariPermissionMixin, APIView):
-        # 3. Deliberately public, as the legacy Flask route was.
+        # 3. Deliberately public.
         public = True
 
 A view that declares none of the three raises :class:`MisconfiguredEndpoint`
 (HTTP 500) at request time and fails ``manage.py check`` (``core.E004``) before
-deployment. That fail-closed default is intentional: the Flask app's
-"no decorator means public" convention is exactly the kind of thing that lets a
-new endpoint ship unprotected.
+deployment. The default is fail-closed so a new endpoint can never ship
+unprotected.
 """
 
 from __future__ import annotations
@@ -112,7 +111,7 @@ class AgariPermission(BasePermission):
             return True
 
         if not authenticated:
-            # Legacy `require_auth` answered 401 {"error": "No authorization header"}.
+            # Unauthenticated callers get 401, not 403.
             raise NoAuthorizationHeader()
         raise _denied(decision)
 

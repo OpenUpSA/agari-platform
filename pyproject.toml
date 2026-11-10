@@ -1,6 +1,6 @@
 [project]
 name = "agari-platform"
-version = "0.1.0"
+version = "0.2.0"
 description = "AGARI genomics data platform — Django backend replacing agari-folio and Keycloak"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"

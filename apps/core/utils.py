@@ -8,12 +8,11 @@ from typing import Any
 def first_error_message(errors: Any) -> str:
     """Return the first human-readable message from a DRF error structure.
 
-    The legacy Flask API answered every validation failure with a single
-    ``{"error": "<sentence>"}`` string. The DRF serializers in this project were
-    written so that their validation messages *are* the legacy sentences
-    (``"Pathogen name is required"``, ``"Invalid file encoding: utf-8"``, ...),
-    so this helper deliberately unwraps to the innermost message without
-    prefixing the field name — prefixing would break response parity.
+    Validation responses answer with a single ``{"error": "<sentence>"}``
+    string, and the DRF serializers here are written so their validation messages
+    *are* those sentences (``"Pathogen name is required"``,
+    ``"Invalid file encoding: utf-8"``, ...). This helper therefore unwraps to
+    the innermost message without prefixing the field name.
     """
     if isinstance(errors, dict):
         for value in errors.values():
@@ -33,7 +32,7 @@ def first_error_message(errors: Any) -> str:
 
 
 def coerce_bool(value: Any, *, default: bool = False) -> bool:
-    """Interpret query-string booleans the way the legacy API did."""
+    """Interpret query-string booleans."""
     if value is None:
         return default
     if isinstance(value, bool):

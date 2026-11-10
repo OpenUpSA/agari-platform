@@ -4,10 +4,9 @@
 stores it in a ``ContextVar`` so logging and error payloads can reach it without
 threading a request object through, and echoes it back on the response.
 
-``SlashCompatMiddleware`` keeps the legacy Flask URLs working. Flask served the
-collection routes at both ``/projects`` and ``/projects/``; Django's
-``APPEND_SLASH`` cannot redirect a POST/PUT/PATCH without dropping the request
-body, so the path is rewritten in place instead.
+``SlashCompatMiddleware`` serves collection routes at both ``/projects`` and
+``/projects/``. Django's ``APPEND_SLASH`` cannot redirect a POST/PUT/PATCH
+without dropping the request body, so the path is rewritten in place instead.
 """
 
 from __future__ import annotations

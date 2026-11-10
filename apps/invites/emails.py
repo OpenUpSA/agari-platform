@@ -9,9 +9,8 @@ systems. When ``SENDGRID_API_KEY`` is set the default mailer points at
 used — otherwise the ``EMAIL_*`` settings point wherever the deployment says.
 
 Only the subject lines and the *fact* of delivery matter to the API contract, so
-the bodies are plain templates under ``templates/invites/``. They carry the
-styling of the MJML sources in ``email_templates/``, including the logo, which
-ships as an inline ``cid:agari_logo`` part.
+the bodies are plain templates under ``invites/email/``. They carry the AGARI
+styling, including the logo, which ships as an inline ``cid:agari_logo`` part.
 """
 
 from __future__ import annotations

@@ -28,7 +28,7 @@ LEGACY_PATH = pathlib.Path(__file__).resolve().parents[2] / "agari-folio" / "per
 EXPECTED_PUBLIC = {"view_pathogens", "view_projects"}
 
 #: Roles the platform adds *on top of* the legacy map, and why. They are
-#: appended, so the legacy roles keep their order; see ``docs/deviations.md``.
+#: appended, so the legacy roles keep their order.
 PLATFORM_ADDITIONS = {
     # The machine surface (``client_credentials``) is what mints sign-in links.
     "create_user": [str(Role.SERVICE_ACCOUNT)],
