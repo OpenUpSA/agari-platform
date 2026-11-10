@@ -1856,6 +1856,23 @@ def test_search_strips_the_keyword_suffix_and_applies_the_access_filter(
     assert "bool" in search.search_body["query"]
 
 
+def test_search_drops_the_arranger_missing_bucket_flag(api, authenticate, plain_user, search):
+    authenticate(plain_user)
+
+    response = api.post(
+        "/search/",
+        {
+            "size": 0,
+            "aggs": {
+                "country": {"terms": {"field": "geo_loc_name_country", "missing_bucket": True}}
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert "missing_bucket" not in str(search.search_body)
+
+
 def test_search_returns_the_cluster_response_verbatim(api, authenticate, plain_user, search):
     search.search_response = {"hits": {"total": {"value": 1}, "hits": [{"_id": "abc"}]}}
     authenticate(plain_user)

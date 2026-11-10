@@ -57,6 +57,34 @@ def access_filter(user) -> dict[str, Any]:
     }
 
 
+def _drop_keys(value: Any, unwanted: str) -> Any:
+    """Recursively remove ``unwanted`` keys from a query body."""
+    if isinstance(value, dict):
+        return {key: _drop_keys(item, unwanted) for key, item in value.items() if key != unwanted}
+    if isinstance(value, list):
+        return [_drop_keys(item, unwanted) for item in value]
+    return value
+
+
+def normalize_client_query(data: Any) -> Any:
+    """Rewrite a client query body into the dialect Elasticsearch understands.
+
+    The SPA speaks the legacy Arranger dialect, which differs in two ways:
+
+    * field names carry the ``.keyword`` analyser suffix. The index is dynamic,
+      so the suffix is stripped - kept verbatim from the legacy handler,
+      including the round-trip through a JSON string;
+    * ``missing_bucket`` ("also bucket the documents that have no value") is an
+      Arranger flag no Elasticsearch aggregation accepts - it is dropped, and
+      those documents are simply not counted, which is the cluster's own
+      default behaviour.
+
+    Raises ``ValueError`` when the body is not JSON-serialisable.
+    """
+    data = json.loads(json.dumps(data).replace(".keyword", ""))
+    return _drop_keys(data, "missing_bucket")
+
+
 def apply_access_filter(query_body: dict[str, Any], user) -> dict[str, Any]:
     """Return ``query_body`` with the access filter merged into its query.
 
@@ -96,12 +124,8 @@ class SearchView(AgariPermissionMixin, APIView):
         if not data:
             return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # ``.keyword`` is an Elasticsearch analyser suffix the client used to send
-        # because the legacy mapping had text fields. The index is dynamic, so the
-        # suffix is stripped — kept verbatim from the legacy handler, including the
-        # round-trip through a JSON string.
         try:
-            data = json.loads(json.dumps(data).replace(".keyword", ""))
+            data = normalize_client_query(data)
         except (TypeError, ValueError):
             return Response({"error": "Invalid query body"}, status=status.HTTP_400_BAD_REQUEST)
 

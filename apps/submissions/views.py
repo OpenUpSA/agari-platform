@@ -756,10 +756,12 @@ class DownloadQueryView(AgariPermissionMixin, APIView):
             return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            from apps.search.views import apply_access_filter
+            from apps.search.views import apply_access_filter, normalize_client_query
 
             try:
-                results = get_backend().search(apply_access_filter(body, request.user))
+                results = get_backend().search(
+                    apply_access_filter(normalize_client_query(body), request.user)
+                )
             except SearchUnavailable as exc:
                 return Response(
                     {"error": f"Download error: {exc}"},
