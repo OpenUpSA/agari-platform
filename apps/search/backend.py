@@ -276,9 +276,13 @@ class ElasticsearchBackend:
         """
         client = self._require()
         try:
-            return client.search(index=self.index, body=body)
+            response = client.search(index=self.index, body=body)
         except Exception as exc:
             raise SearchUnavailable(f"Search failed: {exc}") from exc
+        # ``client.search`` returns an ``ObjectApiResponse``, a Mapping wrapper
+        # the JSON renderer cannot serialise. ``dict()`` is a shallow copy of the
+        # parsed body — nested values are already plain dicts/lists.
+        return dict(response)
 
     def reindex(self, documents: Sequence[dict[str, Any]], *, recreate: bool = False) -> bool:
         """Rebuild the index from the database.
