@@ -6,10 +6,13 @@ reason to (and this command refuses to run outside ``DEBUG`` unless forced).
 
 What it creates, all idempotently (re-running is safe):
 
-* two organisations - NICD (RSA) and KEMRI - with an ``org-owner`` member each;
-* one user per role key in the permission registry (``system-admin``,
-  ``agari-org-owner``, ``attr-project-viewer``, ...), email
-  ``<role>@agari.localhost``, signed in by magic link or the password below;
+* two organisations - NICD (RSA) and KEMRI - each with its own holder for
+  every org-scoped role; the email says which is which
+  (``nicd-org-owner@agari.localhost``, ``kemri-org-viewer@agari.localhost``);
+* one account for each global role (``system-admin@agari.localhost``,
+  ``agari-service-account@agari.localhost``) and each project role
+  (``attr-project-admin@agari.localhost``, ...), signed in by magic link or
+  the password below;
 * one pathogen + schema per ``*.json`` in ``--schemas-dir`` (the reference
   schemas kept in ``agari-stack/schemas/``), and one public project per
   pathogen, split across the two organisations.
@@ -24,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -67,12 +71,38 @@ ORGANISATIONS: list[tuple[str, str, str]] = [
 
 DESCRIPTION = "Seeded by `manage.py seed_dev_data` for local role testing."
 
+#: Global roles are single accounts; they have no organisation to scope to.
+GLOBAL_ROLES: tuple[str, ...] = ("system-admin", "agari-service-account")
+
+#: Org roles are seeded once per organisation - see ``org_user_email``.
+ORG_ROLES: tuple[tuple[str, OrgRole], ...] = (
+    ("agari-org-owner", OrgRole.OWNER),
+    ("agari-org-admin", OrgRole.ADMIN),
+    ("agari-org-contributor", OrgRole.CONTRIBUTOR),
+    ("agari-org-viewer", OrgRole.VIEWER),
+)
+
+#: Project roles are single accounts again: projects are dealt across both
+#: organisations, so a per-org split would buy nothing.
+PROJECT_ROLES: tuple[tuple[str, ProjectRole], ...] = (
+    ("attr-project-admin", ProjectRole.ADMIN),
+    ("attr-project-contributor", ProjectRole.CONTRIBUTOR),
+    ("attr-project-viewer", ProjectRole.VIEWER),
+)
+
+
+def org_user_email(abbreviation: str, role_key: str) -> str:
+    """``nicd-org-owner@agari.localhost`` - organisation abbreviation plus the
+    role key without its ``agari-`` namespace prefix, so the address reads as
+    "which org, which role" at a glance."""
+    return f"{abbreviation.lower()}-{role_key.removeprefix('agari-')}@agari.localhost"
+
 
 class Command(BaseCommand):
     help = (
-        "Create optional local test data: two organisations, one user per role, "
-        "and a project per schema in --schemas-dir. Idempotent; refuses to run "
-        "in production settings without --force."
+        "Create optional local test data: two organisations with a user per "
+        "role in each, and a project per schema in --schemas-dir. Idempotent; "
+        "refuses to run in production settings without --force."
     )
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -121,10 +151,15 @@ class Command(BaseCommand):
             if schemas_dir is not None:
                 self._seed_projects(schemas_dir, orgs, users)
 
+        user_count = (
+            len(GLOBAL_ROLES)
+            + len(ORG_ROLES) * len(ORGANISATIONS)
+            + len(PROJECT_ROLES)
+        )
         self.stdout.write(
             self.style.SUCCESS(
-                f"Seeded {len(ORGANISATIONS)} organisations, {len(ROLE_CATALOGUE)} "
-                f"role users (password: ${options['password_env']} or '{DEFAULT_PASSWORD}')."
+                f"Seeded {len(ORGANISATIONS)} organisations, {user_count} users "
+                f"(password: ${options['password_env']} or '{DEFAULT_PASSWORD}')."
             )
         )
 
@@ -144,16 +179,21 @@ class Command(BaseCommand):
 
     # -- users --------------------------------------------------------------
 
-    def _seed_users(self, password: str) -> dict[str, object]:
+    def _seed_users(self, password: str) -> dict[str, Any]:
+        """``{"global": {key: user}, "org": [{key: user}, ...], "project": {...}}``.
+
+        The ``org`` list is parallel to :data:`ORGANISATIONS`, so callers pair
+        it up with ``zip(orgs, users["org"])``.
+        """
         User = get_user_model()  # noqa: N806
-        users: dict[str, object] = {}
-        for key in ROLE_CATALOGUE:
-            email = f"{key}@agari.localhost"
+        users: dict[str, Any] = {"global": {}, "org": [], "project": {}}
+
+        def make(email: str, role_key: str) -> Any:
             user, created = User.objects.get_or_create(
                 email=email,
                 defaults={
                     "username": email,
-                    "name": ROLE_CATALOGUE[key].name,
+                    "name": ROLE_CATALOGUE[role_key].name,
                     "surname": "Seed",
                     "accepted_terms": True,
                     "accepted_governance": True,
@@ -165,38 +205,38 @@ class Command(BaseCommand):
                 user.set_password(password)
                 user.save(update_fields=["password"])
                 self.stdout.write(f"  user: {email}")
-            users[key] = user
+            return user
+
+        for key in GLOBAL_ROLES:
+            users["global"][key] = make(f"{key}@agari.localhost", key)
+        for _, abbreviation, _ in ORGANISATIONS:
+            users["org"].append(
+                {key: make(org_user_email(abbreviation, key), key) for key, _ in ORG_ROLES}
+            )
+        for key, _ in PROJECT_ROLES:
+            users["project"][key] = make(f"{key}@agari.localhost", key)
         return users
 
     # -- memberships --------------------------------------------------------
 
-    def _seed_memberships(self, orgs: list[Organisation], users: dict[str, object]) -> None:
+    def _seed_memberships(self, orgs: list[Organisation], users: dict[str, Any]) -> None:
         # Global roles travel as Django groups; org/project roles as membership
         # rows (see apps/core/rbac.py).
-        for key in ("system-admin", "agari-service-account"):
-            users[key].groups.add(Group.objects.get(name=key))
+        for key in GLOBAL_ROLES:
+            users["global"][key].groups.add(Group.objects.get(name=key))
 
-        # Every org role in the first organisation; its owner also owns the
-        # second one so KEMRI is manageable with the same account.
-        for key, org_role in (
-            ("agari-org-owner", OrgRole.OWNER),
-            ("agari-org-admin", OrgRole.ADMIN),
-            ("agari-org-contributor", OrgRole.CONTRIBUTOR),
-            ("agari-org-viewer", OrgRole.VIEWER),
-        ):
-            add_org_member(orgs[0], users[key], org_role)
-        add_org_member(orgs[1], users["agari-org-owner"], OrgRole.OWNER)
+        # Every organisation gets its own holder for every org role, so the
+        # same role can be compared across NICD and KEMRI.
+        for org, org_users in zip(orgs, users["org"]):
+            for key, org_role in ORG_ROLES:
+                add_org_member(org, org_users[key], org_role)
 
     # -- pathogens, schemas, projects ---------------------------------------
 
     def _seed_projects(
-        self, schemas_dir: Path, orgs: list[Organisation], users: dict[str, object]
+        self, schemas_dir: Path, orgs: list[Organisation], users: dict[str, Any]
     ) -> None:
-        project_roles = {
-            "attr-project-admin": ProjectRole.ADMIN,
-            "attr-project-contributor": ProjectRole.CONTRIBUTOR,
-            "attr-project-viewer": ProjectRole.VIEWER,
-        }
+        project_roles = dict(PROJECT_ROLES)
         dealt = 0
         for stem, (name, scientific_name) in PATHOGENS.items():
             schema_file = schemas_dir / f"{stem}.json"
@@ -227,7 +267,9 @@ class Command(BaseCommand):
                 defaults={
                     "description": DESCRIPTION,
                     "pathogen": pathogen,
-                    "user": users["agari-org-owner"],
+                    # The creator is the owner of whichever org the project
+                    # lands in, which is what POST /projects/ would do.
+                    "user": users["org"][dealt % len(orgs)]["agari-org-owner"],
                     "privacy": Privacy.PUBLIC,
                 },
             )
@@ -235,6 +277,6 @@ class Command(BaseCommand):
                 self.stdout.write(f"  project: {project.name} @ {project.organisation.abbreviation}")
             for key, role in project_roles.items():
                 ProjectMembership.objects.get_or_create(
-                    user=users[key], project=project, defaults={"role": role}
+                    user=users["project"][key], project=project, defaults={"role": role}
                 )
             dealt += 1
