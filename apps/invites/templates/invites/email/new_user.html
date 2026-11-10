@@ -3,7 +3,11 @@
 {% block heading %}You've been invited to AGARI{% endblock %}
 
 {% block body %}
-      <p>Hello,</p>
-      <p>An AGARI account has been prepared for you on behalf of the organisation <strong>{{ resource_name }}</strong>{% if role %} as a <strong>{{ role }}</strong>{% endif %}.</p>
-      <p>Use the link below to sign in for the first time. This invitation expires on {{ expires_at }}.</p>
+      <p>You're invited to join <strong>{{ resource_name }}</strong> on AGARI.<br />Click the button below to create your account.</p>
+{% endblock %}
+
+{% block button_label %}Accept Invitation{% endblock %}
+
+{% block disclaimer %}
+      <p style="margin:16px 0 0;font-size:14px;color:#6B7280;">If you didn't expect this invitation, you can safely ignore this email.</p>
 {% endblock %}

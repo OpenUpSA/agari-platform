@@ -3,8 +3,8 @@
 {% block heading %}Regarding your AGARI account{% endblock %}
 
 {% block body %}
-      <p>Hello{% if user.name %} {{ user.name }}{% endif %},</p>
-      <p>Access to your AGARI account has been <strong>{{ toggle_status }}</strong>.</p>
+      <p>This is a notification that your access to the AGARI platform has been {{ toggle_status }}.<br />For more information, please contact your organisation's administrator. Do not reply to this email.</p>
 {% endblock %}
 
 {% block action %}{% endblock %}
+{% block disclaimer %}{% endblock %}

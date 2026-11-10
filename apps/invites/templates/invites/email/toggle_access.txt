@@ -1,3 +1,3 @@
-Hello{% if user.name %} {{ user.name }}{% endif %},
+This is a notification that your access to the AGARI platform has been {{ toggle_status }}.
 
-Access to your AGARI account has been {{ toggle_status }}.
+For more information, please contact your organisation's administrator. Do not reply to this email.

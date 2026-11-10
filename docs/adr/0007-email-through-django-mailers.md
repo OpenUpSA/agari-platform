@@ -36,12 +36,12 @@ removed in Django 7.0).
   display name is gone: it was a SendGrid API field, and the address is what
   clients show.
 * Messages are `EmailMultiAlternatives` with a text part and an HTML part. The
-  six MJML templates become Django templates under
-  `apps/invites/templates/invites/email/` (`base.html` plus one `.html`/`.txt`
-  pair per message), rendered with the same variables. A seventh message,
-  `org_invite`, is used when an existing user is invited to an organisation —
-  legacy sent them the "new user" welcome ([deviations.md](../deviations.md)
-  §17a).
+  MJML sources under `email_templates/` are the design reference: each one
+  became a Django template (`base.html` plus one `.html`/`.txt` pair per
+  message) carrying the same Inter/#F7FAFC/green-button styling and the same
+  copy, rendered with the same variables. A seventh message, `org_invite`, is
+  used when an existing user is invited to an organisation — legacy sent them
+  the "new user" welcome ([deviations.md](../deviations.md) §17a).
 * `send_template_mail()` returns a boolean and logs the exception. Callers decide
   what a failure means: the invite endpoints return the legacy
   `{"error": "Failed to send invitation email"}` 500, while the access-toggle
@@ -52,9 +52,12 @@ removed in Django 7.0).
 
 * One credential, one relay, one place to debug. The `keycloak` chart's SMTP
   configuration disappears with the chart.
-* The inline logo attachment is dropped. It was a SendGrid-specific flourish
-  (base64 attachment plus `cid:` reference) and the messages read fine without
-  it; re-adding it means attaching the file in `send_template_mail`.
+* The logo ships inline as `cid:agari_logo`, as the MJML did. Django's
+  `attach()` files attachments under `multipart/mixed`, where a `cid:`
+  reference does not render inline, so `_InlineLogoEmail.message()` rewrites
+  the container to `multipart/related` and stamps the image with the
+  `Content-ID`. A missing logo file degrades to a text-only mail rather than a
+  delivery failure.
 * Delivery is synchronous inside the request. Legacy was too, and the invite
   endpoints' response bodies report the outcome, so moving it to a task would
   change the contract. A slow relay is a slow request — the fix is a relay that

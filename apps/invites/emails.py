@@ -9,12 +9,18 @@ systems. When ``SENDGRID_API_KEY`` is set the default mailer points at
 used — otherwise the ``EMAIL_*`` settings point wherever the deployment says.
 
 Only the subject lines and the *fact* of delivery matter to the API contract, so
-the bodies are plain templates under ``templates/invites/``.
+the bodies are plain templates under ``templates/invites/``. They carry the
+styling of the MJML sources in ``email_templates/``, including the logo, which
+ships as an inline ``cid:agari_logo`` part.
 """
 
 from __future__ import annotations
 
+import email
+import email.policy
 import logging
+from functools import lru_cache
+from pathlib import Path
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
@@ -24,9 +30,63 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["send_template_mail", "EmailDeliveryError"]
 
+#: ``Content-ID`` the templates reference the logo by (``cid:agari_logo``).
+LOGO_CID = "agari_logo"
+_LOGO_PATH = Path(__file__).resolve().parents[2] / "email_templates" / "agari_logo.png"
+
 
 class EmailDeliveryError(RuntimeError):
     """Raised when the SMTP backend refuses the message."""
+
+
+@lru_cache(maxsize=1)
+def _logo_bytes() -> bytes | None:
+    """The AGARI logo, or ``None`` when it is absent from the image.
+
+    Cached because the file is read-only and every message wants it; a missing
+    logo degrades to a text-only email rather than a delivery failure.
+    """
+    try:
+        return _LOGO_PATH.read_bytes()
+    except OSError:
+        logger.warning("AGARI logo missing at %s; sending without it", _LOGO_PATH)
+        return None
+
+
+class _InlineLogoEmail(EmailMultiAlternatives):
+    """Delivers the logo as an inline ``cid:`` part.
+
+    Django's ``attach()`` files attachments under ``multipart/mixed``, where a
+    ``cid:`` reference in the HTML does not resolve — the image renders as a
+    download instead. The subtree is otherwise already the shape clients expect,
+    so :meth:`message` rewrites the container to ``multipart/related`` and stamps
+    the image with the ``Content-ID`` the templates reference.
+    """
+
+    def message(self, *, policy=email.policy.default):
+        msg = super().message(policy=policy)
+        if msg.get_content_type() != "multipart/mixed":
+            return msg
+        if not any(p.get_content_maintype() == "image" for p in msg.walk()):
+            return msg
+
+        content_type = str(msg.get("Content-Type"))
+        msg.replace_header(
+            "Content-Type",
+            content_type.replace("multipart/mixed", "multipart/related", 1),
+        )
+        for part in msg.walk():
+            if part.get_content_maintype() != "image":
+                continue
+            if part.get("Content-ID") is None:
+                part["Content-ID"] = f"<{LOGO_CID}>"
+            filename = part.get_filename() or f"{LOGO_CID}.png"
+            disposition = f'inline; filename="{filename}"'
+            if part.get("Content-Disposition") is None:
+                part["Content-Disposition"] = disposition
+            else:
+                part.replace_header("Content-Disposition", disposition)
+        return msg
 
 
 def send_template_mail(
@@ -46,6 +106,9 @@ def send_template_mail(
         logger.warning("Refusing to send %r: no recipient", subject)
         return False
 
+    logo = _logo_bytes()
+    context = {**context, "has_logo": logo is not None}
+
     try:
         text_body = render_to_string(f"invites/email/{template}.txt", context)
         html_body = render_to_string(f"invites/email/{template}.html", context)
@@ -53,13 +116,15 @@ def send_template_mail(
         logger.exception("Could not render email template %s", template)
         return False
 
-    message = EmailMultiAlternatives(
+    message = _InlineLogoEmail(
         subject=subject,
         body=text_body,
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=recipients,
     )
     message.attach_alternative(html_body, "text/html")
+    if logo is not None:
+        message.attach(f"{LOGO_CID}.png", logo, "image/png")
     try:
         # ``using`` names a MAILERS alias; passing ``fail_silently`` is not
         # allowed alongside it (and would hide delivery failures anyway).

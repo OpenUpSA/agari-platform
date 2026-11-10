@@ -3,6 +3,11 @@
 {% block heading %}Your AGARI sign-in link{% endblock %}
 
 {% block body %}
-      <p>Hello{% if user.name %} {{ user.name }}{% endif %},</p>
-      <p>Use the link below to sign in to AGARI. It can only be used once and expires on {{ expires_at }}.</p>
+      <p>Click the button below to sign in. This link is valid for 10 minutes.</p>
+{% endblock %}
+
+{% block button_label %}Sign in{% endblock %}
+
+{% block disclaimer %}
+      <p style="margin:16px 0 0;font-size:14px;color:#6B7280;">If you didn't request this, you can safely ignore this email.</p>
 {% endblock %}

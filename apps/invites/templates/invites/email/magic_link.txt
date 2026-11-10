@@ -1,7 +1,4 @@
-Hello{% if user.name %} {{ user.name }}{% endif %},
-
-Use the link below to sign in to AGARI:
-
+Click the link below to sign in. This link is valid for 10 minutes:
 {{ link }}
 
-The link can only be used once and expires on {{ expires_at }}.
+If you didn't request this, you can safely ignore this email.

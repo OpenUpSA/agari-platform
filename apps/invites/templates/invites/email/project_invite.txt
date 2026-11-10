@@ -1,8 +1,6 @@
-Hello{% if user.name %} {{ user.name }}{% endif %},
-
-{% if invited_by %}{{ invited_by }} has invited you{% else %}You have been invited{% endif %} to join the project "{{ resource_name }}"{% if role %} as a {{ role }}{% endif %}.
+You're invited to join "{{ resource_name }}" on AGARI.
 
 Accept the invitation here:
 {{ link }}
 
-This invitation expires on {{ expires_at }}.
+If you didn't expect this invitation, you can safely ignore this email.

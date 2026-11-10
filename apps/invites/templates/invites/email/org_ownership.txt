@@ -1,10 +1,8 @@
-Hello{% if user.name %} {{ user.name }}{% endif %},
+Invitation: Become the Owner of {{ resource_name }}
 
-You have been invited to take over ownership of the organisation "{{ resource_name }}" on AGARI.
-
-Accepting transfers the owner role to you; the previous owner keeps administrative access.
+You have been invited to become the new Owner of {{ resource_name }} on AGARI. As Owner, you will have full administrative control. This link is valid for 24 hours.
 
 Accept the invitation here:
 {{ link }}
 
-This invitation expires on {{ expires_at }}.
+If you did not request this change, you can safely ignore this email.

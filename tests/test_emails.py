@@ -93,6 +93,36 @@ def test_every_template_the_app_sends_renders_text_and_html(template, user_facto
     assert html.strip(), f"{template} rendered an empty HTML part"
 
 
+def test_the_logo_rides_along_as_an_inline_cid_part(user_factory, mailoutbox):
+    """The HTML must reference cid:agari_logo and the MIME tree must resolve it.
+
+    ``attach()`` alone files the image under ``multipart/mixed``, where a
+    ``cid:`` reference renders as a downloadable attachment instead of inline,
+    so the container has to be ``multipart/related``.
+    """
+    user = user_factory("destined@example.org")
+
+    assert (
+        send_template_mail(
+            subject="Branded",
+            template="project_invite",
+            context={"link": "https://app.example.org/accept", "user": user},
+            to=[user.email],
+        )
+        is True
+    )
+
+    (message,) = mailoutbox
+    html, _ = message.alternatives[0]
+    assert "cid:agari_logo" in html
+
+    mime = message.message()
+    assert mime.get_content_type() == "multipart/related"
+    (image,) = [p for p in mime.walk() if p.get_content_maintype() == "image"]
+    assert image.get("Content-ID") == "<agari_logo>"
+    assert image.get_content_disposition() == "inline"
+
+
 def test_mail_with_no_recipient_is_refused_before_rendering(mailoutbox):
     assert (
         send_template_mail(
