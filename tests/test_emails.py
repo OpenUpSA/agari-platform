@@ -47,9 +47,7 @@ def _context(user) -> dict:
     }
 
 
-def test_delivered_mail_carries_recipients_subject_from_and_both_parts(
-    user_factory, mailoutbox
-):
+def test_delivered_mail_carries_recipients_subject_from_and_both_parts(user_factory, mailoutbox):
     user = user_factory("destined@example.org")
 
     delivered = send_template_mail(
@@ -151,9 +149,7 @@ def test_an_unknown_template_reports_failure_without_sending(user_factory, mailo
     assert not mailoutbox
 
 
-def test_a_real_smtp_connection_failure_is_reported_not_raised(
-    user_factory, mailoutbox, settings
-):
+def test_a_real_smtp_connection_failure_is_reported_not_raised(user_factory, mailoutbox, settings):
     """Point the real SMTP backend at a closed port: no mock, a genuine failure."""
     user = user_factory("destined@example.org")
     settings.MAILERS = {

@@ -1,26 +1,18 @@
 """The HTTP surface must match the legacy Flask service.
 
-The React client is unchanged, so this is the test that protects it: every
-``@<namespace>.route(...)`` in ``agari-folio/app.py`` has to resolve here. The
-test reads the legacy source when it can find it (it lives next to this project
-in the monorepo) and always checks the frozen inventory, so a route rename or a
-dropped endpoint fails the suite either way.
+The React client is unchanged, so this is the test that protects it: every path
+the legacy service exposed has to resolve here. Those routes were parsed out of
+``agari-folio/app.py`` once and frozen into ``LEGACY_ROUTES`` below, so the
+suite no longer needs that checkout beside it — the contract is readable in this
+file, and a dropped endpoint still fails.
 """
 
 from __future__ import annotations
 
-import pathlib
-import re
 import uuid
 
 import pytest
 from django.urls import Resolver404, resolve
-
-LEGACY_APP = pathlib.Path(__file__).resolve().parents[2] / "agari-folio" / "app.py"
-
-_NAMESPACE_RE = re.compile(r"^(\w+)_ns = api\.namespace\('([^']+)'")
-_ROUTE_RE = re.compile(r"^@(\w+)_ns\.route\('([^']+)'")
-_PARAM_RE = re.compile(r"<(?:string|uuid):(\w+)>")
 
 UUID_VALUE = uuid.UUID("00000000-0000-4000-8000-000000000001")
 
@@ -38,9 +30,6 @@ SAMPLE_VALUES = {
     "token": "invite-token",
     "job": "1",
 }
-
-#: Canonical name for the few legacy parameter names that are not the model name.
-_PARAM_ALIASES = {"resource_id": "resource", "job_id": "job", "project_id": "project"}
 
 #: Endpoints that exist here and had no legacy equivalent. Anything not listed
 #: here must be traceable to a legacy route.
@@ -133,21 +122,6 @@ FROZEN_PATHS = {
 }
 
 
-def _canonical(name: str) -> str:
-    return _PARAM_ALIASES.get(name, name.removesuffix("_id"))
-
-
-def _normalise(path: str) -> str:
-    """``/projects/<uuid:project_id>/`` -> ``projects/<project>/``.
-
-    The trailing slash is significant (``APPEND_SLASH`` is not relied upon), so
-    it is preserved.
-    """
-    path = _PARAM_RE.sub(lambda match: f"<{_canonical(match.group(1))}>", path)
-    normalised = path.strip("/")
-    return f"{normalised}/" if path.endswith("/") and normalised else normalised
-
-
 def _concrete(path: str) -> str:
     """Substitute a usable value for every ``<placeholder>`` in ``path``."""
     concrete = "/" + path
@@ -157,36 +131,71 @@ def _concrete(path: str) -> str:
     return concrete
 
 
-def _legacy_paths() -> set[str]:
-    """``namespace/route`` for every legacy route, normalised for comparison."""
-    if not LEGACY_APP.exists():
-        pytest.skip(f"legacy checkout not available at {LEGACY_APP}")
+#: The 49 paths ``agari-folio`` exposed, parsed out of its ``app.py`` once and
+#: frozen here. Kept apart from ``FROZEN_PATHS`` (which also holds the endpoints
+#: this project adds) so the legacy contract stays readable on its own.
+LEGACY_ROUTES = frozenset(
+    {
+        "activity-log/<resource>",
+        "admin/jobs",
+        "admin/jobs/<job>",
+        "admin/stats",
+        "download/isolates",
+        "download/query",
+        "info/health",
+        "info/health/db",
+        "info/permissions",
+        "info/permissions/check",
+        "info/userid",
+        "info/whoami",
+        "invites/email/<token>/confirm",
+        "invites/organisation/<org>",
+        "invites/organisation/<token>/accept",
+        "invites/project/<project>",
+        "invites/project/<token>/accept",
+        "organisations/",
+        "organisations/<org>",
+        "organisations/<org>/members",
+        "organisations/<org>/owner",
+        "organisations/members",
+        "pathogens/",
+        "pathogens/<pathogen>",
+        "pathogens/<pathogen>/restore",
+        "projects/",
+        "projects/<project>",
+        "projects/<project>/restore",
+        "projects/<project>/submissions/<submission>/files2/<file>",
+        "projects/<project>/submissions/<submission>/isolates",
+        "projects/<project>/submissions/<submission>/isolates/<isolate>",
+        "projects/<project>/submissions/<submission>/overwrite",
+        "projects/<project>/submissions/<submission>/publish2",
+        "projects/<project>/submissions/<submission>/unpublish2",
+        "projects/<project>/submissions/<submission>/upload2",
+        "projects/<project>/submissions/<submission>/validate2",
+        "projects/<project>/submissions2",
+        "projects/<project>/submissions2/<submission>",
+        "projects/<project>/users",
+        "projects/<project>/users/<user>",
+        "schemas/",
+        "schemas/<schema>",
+        "search/",
+        "search/reindex",
+        "users/",
+        "users/<user>",
+        "users/<user>/hard-delete",
+        "users/email",
+        "users/refresh-token",
+    }
+)
 
-    prefixes: dict[str, str] = {}
-    paths: set[str] = set()
-    for line in LEGACY_APP.read_text().splitlines():
-        if match := _NAMESPACE_RE.match(line):
-            prefixes[match.group(1)] = match.group(2)
-        elif match := _ROUTE_RE.match(line):
-            namespace = prefixes.get(match.group(1))
-            assert namespace, f"route declared before its namespace: {line}"
-            paths.add(_normalise(f"{namespace}{match.group(2)}"))
-    assert paths, "no legacy routes found"
-    return paths
 
+def test_every_legacy_route_is_still_in_the_frozen_inventory():
+    """Nothing legacy may be dropped: the SPA may still call any of these.
 
-def test_every_legacy_path_still_resolves():
-    unresolved = []
-    for path in sorted(_legacy_paths()):
-        try:
-            resolve(_concrete(path))
-        except Resolver404 as exc:
-            unresolved.append(f"{path}: {exc}")
-    assert not unresolved, "legacy endpoints no longer resolve:\n" + "\n".join(unresolved)
-
-
-def test_legacy_paths_are_in_the_frozen_inventory():
-    missing = _legacy_paths() - FROZEN_PATHS
+    Resolution itself is covered by ``test_every_frozen_path_resolves`` — the
+    subset assertion below is what makes that test cover the legacy surface too.
+    """
+    missing = LEGACY_ROUTES - FROZEN_PATHS
     assert not missing, f"legacy paths absent from FROZEN_PATHS: {sorted(missing)}"
 
 

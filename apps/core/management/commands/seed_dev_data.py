@@ -151,11 +151,7 @@ class Command(BaseCommand):
             if schemas_dir is not None:
                 self._seed_projects(schemas_dir, orgs, users)
 
-        user_count = (
-            len(GLOBAL_ROLES)
-            + len(ORG_ROLES) * len(ORGANISATIONS)
-            + len(PROJECT_ROLES)
-        )
+        user_count = len(GLOBAL_ROLES) + len(ORG_ROLES) * len(ORGANISATIONS) + len(PROJECT_ROLES)
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seeded {len(ORGANISATIONS)} organisations, {user_count} users "
@@ -255,7 +251,10 @@ class Command(BaseCommand):
             schema, _ = Schema.objects.get_or_create(
                 pathogen=pathogen,
                 name=stem,
-                defaults={"schema": json.loads(schema_file.read_text()), "description": DESCRIPTION},
+                defaults={
+                    "schema": json.loads(schema_file.read_text()),
+                    "description": DESCRIPTION,
+                },
             )
             if pathogen.schema_id is None:
                 pathogen.schema = schema
@@ -274,7 +273,9 @@ class Command(BaseCommand):
                 },
             )
             if created:
-                self.stdout.write(f"  project: {project.name} @ {project.organisation.abbreviation}")
+                self.stdout.write(
+                    f"  project: {project.name} @ {project.organisation.abbreviation}"
+                )
             for key, role in project_roles.items():
                 ProjectMembership.objects.get_or_create(
                     user=users["project"][key], project=project, defaults={"role": role}

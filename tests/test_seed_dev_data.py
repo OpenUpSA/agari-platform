@@ -57,8 +57,13 @@ def test_it_creates_a_user_per_role_per_org(roles_synced):
         for key in ("org-owner", "org-admin", "org-contributor", "org-viewer"):
             assert org_user_email(abbreviation, f"agari-{key}") in emails
     # Global and project roles: a single account each, bare role key.
-    for key in ("system-admin", "agari-service-account", "attr-project-admin",
-                "attr-project-contributor", "attr-project-viewer"):
+    for key in (
+        "system-admin",
+        "agari-service-account",
+        "attr-project-admin",
+        "attr-project-contributor",
+        "attr-project-viewer",
+    ):
         assert f"{key}@agari.localhost" in emails
     # 4 org roles x 2 orgs + 2 global + 3 project.
     assert len(emails) == 8 + 2 + 3
@@ -76,10 +81,7 @@ def test_it_seeds_both_organisations_with_their_own_owner(roles_synced):
         "National Institute for Communicable Diseases - RSA",
         "Kenya Medical Research Institute",
     }
-    owners = {
-        org.abbreviation: org.owner.email
-        for org in Organisation.objects.all()
-    }
+    owners = {org.abbreviation: org.owner.email for org in Organisation.objects.all()}
     assert owners == {
         "NICD": "nicd-org-owner@agari.localhost",
         "KEMRI": "kemri-org-owner@agari.localhost",

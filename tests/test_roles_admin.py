@@ -195,7 +195,9 @@ def test_a_custom_role_never_holds_a_registry_permission(roles_synced, user_fact
 def test_sync_keeps_a_custom_groups_own_admin_permissions(roles_synced):
     """A custom group keeps the *non-registry* permissions an operator granted."""
     group = custom_role()
-    view_project = Permission.objects.get(content_type__app_label="projects", codename="view_project")
+    view_project = Permission.objects.get(
+        content_type__app_label="projects", codename="view_project"
+    )
     group.permissions.add(view_project)
 
     sync_roles()

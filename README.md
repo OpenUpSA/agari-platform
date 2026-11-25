@@ -26,8 +26,8 @@ One image, one database:
   Django.
 
 The HTTP surface is a contract: paths, payloads and status codes are pinned by
-[`tests/test_url_contract.py`](tests/test_url_contract.py) (which reads
-`agari-folio/app.py`) and `tests/test_platform_api.py`.
+[`tests/test_url_contract.py`](tests/test_url_contract.py) — every legacy path
+is frozen into that file as `LEGACY_ROUTES` — and `tests/test_platform_api.py`.
 
 ## Quick start
 

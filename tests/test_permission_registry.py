@@ -1,16 +1,13 @@
 """The permission registry must stay identical to the legacy one.
 
-``agari-folio/permissions.py`` is the contract: the frontend, the reports and
-the operators all speak these permission names, and the role strings inside are
-the Keycloak role names existing tokens carry. Any drift here is a silent
-privilege change, so it is asserted against the original file whenever the
-legacy checkout is next to this project.
+The permission names are the contract: the frontend, the reports and the
+operators all speak them, and the role strings inside are the Keycloak role
+names existing tokens carry. Any drift here is a silent privilege change, so the
+legacy map is frozen into ``LEGACY_PERMISSIONS`` below and compared on every
+run — no checkout of the old service required.
 """
 
 from __future__ import annotations
-
-import ast
-import pathlib
 
 import pytest
 
@@ -21,8 +18,6 @@ from apps.core.permissions import (
     as_api_payload,
     scope_for,
 )
-
-LEGACY_PATH = pathlib.Path(__file__).resolve().parents[2] / "agari-folio" / "permissions.py"
 
 #: Permissions the registry intentionally marks as held by nobody.
 EXPECTED_PUBLIC = {"view_pathogens", "view_projects"}
@@ -35,25 +30,158 @@ PLATFORM_ADDITIONS = {
 }
 
 
-def _legacy_permissions() -> dict[str, list[str]]:
-    """Parse ``PERMISSIONS`` out of the Flask app without importing Flask."""
-    if not LEGACY_PATH.exists():
-        pytest.skip(f"legacy checkout not available at {LEGACY_PATH}")
-    module = ast.parse(LEGACY_PATH.read_text())
-    for node in module.body:
-        if isinstance(node, ast.Assign) and any(
-            getattr(target, "id", None) == "PERMISSIONS" for target in node.targets
-        ):
-            return ast.literal_eval(node.value)
-    pytest.fail("PERMISSIONS assignment not found in the legacy permissions.py")
+#: ``agari-folio/permissions.py:PERMISSIONS`` as it stood when the Django
+#: registry took over. The role strings are the Keycloak role names that
+#: existing tokens carry, so their spelling *and* their order are contract.
+LEGACY_PERMISSIONS = {
+    "system_admin_access": ["system-admin"],
+    "create_user": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "manage_users": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "view_users": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "create_org": ["system-admin"],
+    "delete_org": ["system-admin"],
+    "manage_org_settings": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "add_org_members": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "remove_org_members": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "change_org_member_roles": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "view_org_members": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "change_org_owner": ["system-admin", "agari-org-owner"],
+    "create_pathogen": ["system-admin"],
+    "edit_pathogen": ["system-admin"],
+    "delete_pathogen": ["system-admin"],
+    "view_pathogens": [],
+    "create_project": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "edit_projects": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "delete_projects": ["system-admin", "agari-org-owner", "agari-org-admin"],
+    "view_projects": [],
+    "view_project_users": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+    ],
+    "manage_project_users": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+    ],
+    "view_project_submissions": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-viewer",
+        "attr-project-admin",
+        "attr-project-contributor",
+        "attr-project-viewer",
+    ],
+    "view_studies": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-contributor",
+        "agari-org-viewer",
+        "attr-project-admin",
+        "attr-project-contributor",
+        "attr-project-viewer",
+    ],
+    "create_study": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "edit_study": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "delete_study": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "list_study_users": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+    ],
+    "manage_study_users": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+    ],
+    "submit_to_study": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-contributor",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "upload_analysis": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-contributor",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "upload_submission": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-contributor",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "publish_submission": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-contributor",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "unpublish_submission": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-contributor",
+        "attr-project-admin",
+        "attr-project-contributor",
+    ],
+    "download_isolates": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "agari-org-contributor",
+        "agari-org-viewer",
+        "attr-project-admin",
+        "attr-project-contributor",
+        "attr-project-viewer",
+    ],
+    "view_activity_log": [
+        "system-admin",
+        "agari-org-owner",
+        "agari-org-admin",
+        "attr-project-admin",
+    ],
+}
 
 
 def test_registry_matches_legacy_role_map():
-    legacy = _legacy_permissions()
     payload = as_api_payload()
 
-    assert set(payload) == set(legacy), "permission names changed"
-    for name, roles in legacy.items():
+    assert set(payload) == set(LEGACY_PERMISSIONS), "permission names changed"
+    for name, roles in LEGACY_PERMISSIONS.items():
         expected = list(roles) + PLATFORM_ADDITIONS.get(name, [])
         assert payload[name] == expected, f"roles for {name} changed"
 
