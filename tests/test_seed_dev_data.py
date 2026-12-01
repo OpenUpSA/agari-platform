@@ -117,7 +117,7 @@ def test_it_creates_a_project_per_schema(roles_synced, schemas_dir):
 
     assert Pathogen.objects.count() == len(list(schemas_dir.glob("*.json")))
     assert Schema.objects.count() == Pathogen.objects.count()
-    assert Project.objects.count() == 6
+    assert Project.objects.count() == len(list(schemas_dir.glob("*.json")))
     # Dealt round-robin: both organisations own projects, every project has a
     # pathogen with a current schema, and all three project roles are members.
     assert set(Project.objects.values_list("organisation__abbreviation", flat=True)) == {

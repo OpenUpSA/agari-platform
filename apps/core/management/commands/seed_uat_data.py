@@ -91,12 +91,15 @@ ORG_NAMES: tuple[tuple[str, str], ...] = (
 )
 
 #: ``{project name: (fixture code, privacy, pathogen stem)}`` — the guide's
-#: three project fixtures. Pathogens differ per project so PROJ-02's
+#: three project fixtures plus Project C, the ecoli pathogen fixture added
+#: for E. coli dashboard coverage. Pathogens differ per project so PROJ-02's
 #: search-by-pathogen has something to distinguish; mpox carries
-#: ``lineage_clade_name`` for the dashboard lineage facet (cholera does not).
+#: ``lineage_clade_name`` for the dashboard lineage facet (cholera/ecoli do
+#: not — they only carry ``lineage_name``).
 UAT_PROJECTS: dict[str, tuple[str, Privacy, str]] = {
     "Project A": ("P-PRIV", Privacy.PRIVATE, "cholera"),
     "Project B": ("P-SEMI", Privacy.SEMI_PRIVATE, "mpox"),
+    "Project C": ("P-EC", Privacy.SEMI_PRIVATE, "ecoli"),
     "Public Project": ("P-PUB", Privacy.PUBLIC, "sarscov"),
 }
 
@@ -112,6 +115,11 @@ UAT_MEMBERSHIPS: dict[str, dict[str, ProjectRole]] = {
         "te-view": ProjectRole.VIEWER,
     },
     "Project B": {
+        "te-c1": ProjectRole.CONTRIBUTOR,
+        "te-view": ProjectRole.VIEWER,
+    },
+    # Mirrors B — TE-C2 stays absent here too.
+    "Project C": {
         "te-c1": ProjectRole.CONTRIBUTOR,
         "te-view": ProjectRole.VIEWER,
     },
@@ -153,9 +161,11 @@ DATE_OFFSETS: tuple[int, ...] = (
 
 #: ``{pathogen stem: lineage values}`` — schema-valid free strings.
 #: mpox/sarscov feed the dashboard's lineage checkboxes (``lineage_clade_name``
-#: facet); cholera has no clade field, so it only carries ``lineage_name``.
+#: facet); cholera/ecoli have no clade field, so they only carry
+#: ``lineage_name`` (ecoli's values are phylogroups).
 LINEAGES: dict[str, tuple[str, ...]] = {
     "cholera": ("O1 El Tor", "O1 Classical", "O139"),
+    "ecoli": ("B2", "B1", "A"),
     "mpox": ("Clade I", "Clade II", "Clade IIb"),
     "sarscov": ("BA.2", "BA.5", "XBB.1.5"),
 }
@@ -202,6 +212,15 @@ UAT_SUBMISSIONS: dict[str, list[dict[str, Any]]] = {
             "owner": "te-c1",
             "status": SubmissionStatus.PUBLISHED,
             "isolates": 12,
+        },
+    ],
+    "Project C": [
+        {
+            "name": "UAT-C published",
+            "prefix": "UAT-C",
+            "owner": "te-c1",
+            "status": SubmissionStatus.PUBLISHED,
+            "isolates": 8,
         },
     ],
     "Public Project": [
@@ -606,6 +625,26 @@ class Command(BaseCommand):
                 purpose_of_sampling="Surveillance",
                 organism="Mpox virus",
                 lineage_clade_name=lineage,
+            )
+        elif stem == "ecoli":
+            # Required fields per ecoli.json (fasta_file_name,
+            # specimen_source_material_category, biospecimen) plus free-string
+            # serotype/ST/O-type so the map filters have material to show.
+            o_types = ("O157", "O26", "O103")
+            serotypes = ("O157:H7", "O26:H11", "O103:H2")
+            sequence_types = ("ST131", "ST11", "ST10")
+            data.update(
+                study_id="UAT-STUDY",
+                fasta_file_name=f"{isolate_id}.fasta",
+                specimen_source_material_category="Human Clinical",
+                biospecimen="Feces/Stool",
+                organism="Escherichia coli",
+                purpose_of_sampling="Non-Targeted: Surveillance",
+                host_scientific_name="Homo Sapiens",
+                lineage_name=lineage,
+                O_type=o_types[(n - 1) % len(o_types)],
+                serotype=serotypes[(n - 1) % len(serotypes)],
+                sequence_type=sequence_types[(n - 1) % len(sequence_types)],
             )
         else:  # sarscov
             data.update(

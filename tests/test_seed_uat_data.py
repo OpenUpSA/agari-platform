@@ -17,7 +17,12 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from apps.core.enums import FileType, IsolateStatus, Privacy, ProjectRole, SubmissionStatus
-from apps.core.management.commands.seed_uat_data import UAT_ACCOUNTS, UAT_SUBMISSIONS, uat_email
+from apps.core.management.commands.seed_uat_data import (
+    UAT_ACCOUNTS,
+    UAT_PROJECTS,
+    UAT_SUBMISSIONS,
+    uat_email,
+)
 from apps.organisations.models import Organisation, OrganisationMembership
 from apps.projects.models import Project, ProjectMembership
 from apps.submissions.models import Isolate, Submission, SubmissionFile
@@ -38,8 +43,8 @@ def run(*args: str, **kwargs) -> str:
 
 @pytest.fixture
 def schemas_dir(tmp_path):
-    """Minimal schema files for the three pathogens the UAT projects use."""
-    for stem in ("cholera", "mpox", "sarscov"):
+    """Minimal schema files for the four pathogens the UAT projects use."""
+    for stem in ("cholera", "ecoli", "mpox", "sarscov"):
         (tmp_path / f"{stem}.json").write_text(
             json.dumps({"type": "object", "properties": {"isolate_id": {"type": "string"}}})
         )
@@ -202,15 +207,22 @@ def test_fixture_geo_dates_and_lineage(schemas_dir):
     assert all(len(provinces) >= 2 for provinces in countries.values())
 
     # DASH-03 material: mpox/sarscov isolates carry the lineage facet field
-    # the dashboard queries (cholera has no clade field — only lineage_name).
+    # the dashboard queries (cholera/ecoli have no clade field — only
+    # lineage_name).
     mpox = Isolate.objects.filter(submission__project__name="Project B")
     assert all(i.isolate_data.get("lineage_clade_name") for i in mpox)
     cholera = Isolate.objects.filter(submission__project__name="Project A")
     assert all("lineage_name" in i.isolate_data for i in cholera)
+    ecoli = Isolate.objects.filter(submission__project__name="Project C")
+    assert all(i.isolate_data.get("lineage_name") for i in ecoli)
+    assert all(i.isolate_data.get("fasta_file_name") for i in ecoli)
 
     # Schema-required enums land in isolate_data (mpox collector, organism…).
     sample = mpox.first().isolate_data
     assert sample["organism"] == "Mpox virus"
+    ecoli_sample = ecoli.first().isolate_data
+    assert ecoli_sample["organism"] == "Escherichia coli"
+    assert ecoli_sample["biospecimen"] == "Feces/Stool"
     assert (
         "South Africa" in sample["sample_collected_by"] or "Kenya" in sample["sample_collected_by"]
     )
@@ -280,4 +292,4 @@ def test_delete_unseeds_then_reseed_restores(schemas_dir):
     run("--schemas-dir", str(schemas_dir))
     assert User.objects.filter(email__startswith="te-").count() == seeded_users
     assert Submission.objects.count() == seeded_subs
-    assert Project.objects.count() == 3
+    assert Project.objects.count() == len(UAT_PROJECTS)

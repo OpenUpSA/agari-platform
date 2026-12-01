@@ -51,6 +51,7 @@ DEFAULT_PASSWORD = "agari-seed"
 #: as the SPA's ``getPathogenTypeFromId`` keys, so keep them matching.
 PATHOGENS: dict[str, tuple[str, str]] = {
     "cholera": ("Cholera", "Vibrio cholerae"),
+    "ecoli": ("Escherichia coli", "Escherichia coli"),
     "klebsiella": ("Klebsiella pneumoniae", "Klebsiella pneumoniae"),
     "malariaHuman": ("Malaria (human)", "Plasmodium falciparum"),
     "malariaVector": ("Malaria (vector)", "Anopheles gambiae"),
