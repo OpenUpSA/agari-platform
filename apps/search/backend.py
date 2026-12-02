@@ -52,6 +52,8 @@ class SearchBackend(Protocol):
 
     def search(self, body: dict[str, Any]) -> dict[str, Any]: ...
 
+    def ensure_index(self) -> bool: ...
+
     def reindex(self, documents: Sequence[dict[str, Any]], *, recreate: bool) -> bool: ...
 
     def require_available(self) -> None: ...
@@ -283,6 +285,25 @@ class ElasticsearchBackend:
         # the JSON renderer cannot serialise. ``dict()`` is a shallow copy of the
         # parsed body — nested values are already plain dicts/lists.
         return dict(response)
+
+    def ensure_index(self) -> bool:
+        """Create the index when it is missing, best-effort.
+
+        Dashboards search it directly, so a system without it 503s instead of
+        reporting "no data". The field mapping comes from the cluster's index
+        template (the chart applies it to indices that already exist too).
+        Returns ``False`` when there is no cluster to talk to — callers treat
+        that as "nothing to do", never as a failure.
+        """
+        if not self.available:
+            return False
+        try:
+            if not self.client.indices.exists(index=self.index):
+                self.client.indices.create(index=self.index)
+        except Exception as exc:
+            logger.warning("Could not ensure index %s exists: %s", self.index, exc)
+            return False
+        return True
 
     def reindex(self, documents: Sequence[dict[str, Any]], *, recreate: bool = False) -> bool:
         """Rebuild the index from the database.

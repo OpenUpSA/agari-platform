@@ -43,8 +43,13 @@ def run(*args: str, **kwargs) -> str:
 
 @pytest.fixture
 def schemas_dir(tmp_path):
-    """Minimal schema files for the four pathogens the UAT projects use."""
-    for stem in ("cholera", "ecoli", "mpox", "sarscov"):
+    """Minimal schema files for every pathogen the seed loads —
+    ``load_pathogens`` insists on all seven. Their rows only have to satisfy
+    these minimal schemas here; ``test_all_seven_pathogens_seed_schema_valid_rows``
+    covers the real ones that ship with the platform."""
+    from apps.pathogens.system_seed import PATHOGENS
+
+    for stem in PATHOGENS:
         (tmp_path / f"{stem}.json").write_text(
             json.dumps({"type": "object", "properties": {"isolate_id": {"type": "string"}}})
         )
@@ -226,6 +231,41 @@ def test_fixture_geo_dates_and_lineage(schemas_dir):
     assert (
         "South Africa" in sample["sample_collected_by"] or "Kenya" in sample["sample_collected_by"]
     )
+
+
+def test_all_seven_pathogens_seed_schema_valid_rows():
+    """``_isolate_data`` is the only source of fixture rows: run the seed
+    against the schemas that ship with the platform, and every pathogen's
+    isolates must validate against their own schema — no branch, no
+    sarscov-shaped rows leaking into a klebsiella project."""
+    from apps.pathogens.system_seed import PACKAGED_SCHEMAS_DIR, PATHOGENS
+    from apps.submissions.schemas import validate_row
+
+    run("--schemas-dir", str(PACKAGED_SCHEMAS_DIR))
+
+    for stem, (name, _) in PATHOGENS.items():
+        schema = json.loads((PACKAGED_SCHEMAS_DIR / f"{stem}.json").read_text())
+        project = Project.objects.get(pathogen__name=name)
+        isolates = list(Isolate.objects.filter(submission__project=project))
+        assert isolates, f"{stem}: no samples seeded"
+        for isolate in isolates:
+            ok, errors = validate_row(isolate.isolate_data or {}, 1, schema)
+            assert ok, f"{stem} {isolate.isolate_id}: {errors}"
+
+    # Dashboard material for the three pathogens the guide never named:
+    # typing fields (klebsiella) and the lineage facet (malaria) are populated.
+    kleb = {row["K_type"] for row in _rows("Project D")}
+    assert kleb <= {"K1", "K2", "K57"} and kleb
+    for project_name in ("Project E", "Project F"):
+        rows = _rows(project_name)
+        assert rows and all(row.get("lineage_clade_name") for row in rows), project_name
+
+
+def _rows(project_name: str) -> list[dict]:
+    return [
+        isolate.isolate_data or {}
+        for isolate in Isolate.objects.filter(submission__project__name=project_name)
+    ]
 
 
 def test_refuses_without_force(schemas_dir):

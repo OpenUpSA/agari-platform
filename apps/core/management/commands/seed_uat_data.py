@@ -33,7 +33,6 @@ submissions/isolates/files + search indexing (all in this file).
 
 from __future__ import annotations
 
-import json
 import os
 import uuid
 from datetime import date, timedelta
@@ -46,11 +45,10 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
 
 from apps.core.enums import FileType, IsolateStatus, OrgRole, Privacy, ProjectRole, SubmissionStatus
-from apps.core.management.commands.seed_dev_data import PATHOGENS
 from apps.core.roles import sync_roles
 from apps.organisations.models import Organisation
 from apps.organisations.services import add_org_member
-from apps.pathogens.models import Pathogen, Schema
+from apps.pathogens.system_seed import PACKAGED_SCHEMAS_DIR, PATHOGENS, load_pathogens
 from apps.projects.models import Project, ProjectMembership
 from apps.search.tasks import index_isolates_now
 from apps.storage import s3
@@ -92,7 +90,9 @@ ORG_NAMES: tuple[tuple[str, str], ...] = (
 
 #: ``{project name: (fixture code, privacy, pathogen stem)}`` — the guide's
 #: three project fixtures plus Project C, the ecoli pathogen fixture added
-#: for E. coli dashboard coverage. Pathogens differ per project so PROJ-02's
+#: for E. coli dashboard coverage, and D/E/F which close the gap: every
+#: pathogen the platform ships now has a UAT project with published samples.
+#: Pathogens differ per project so PROJ-02's
 #: search-by-pathogen has something to distinguish; mpox carries
 #: ``lineage_clade_name`` for the dashboard lineage facet (cholera/ecoli do
 #: not — they only carry ``lineage_name``).
@@ -101,6 +101,11 @@ UAT_PROJECTS: dict[str, tuple[str, Privacy, str]] = {
     "Project B": ("P-SEMI", Privacy.SEMI_PRIVATE, "mpox"),
     "Project C": ("P-EC", Privacy.SEMI_PRIVATE, "ecoli"),
     "Public Project": ("P-PUB", Privacy.PUBLIC, "sarscov"),
+    # Semi-private like B/C: the suite's visibility assertions only ever name
+    # A/B/C/Public, so extra projects change no count it pins.
+    "Project D": ("P-KLEB", Privacy.SEMI_PRIVATE, "klebsiella"),
+    "Project E": ("P-MALH", Privacy.SEMI_PRIVATE, "malariaHuman"),
+    "Project F": ("P-MALV", Privacy.SEMI_PRIVATE, "malariaVector"),
 }
 
 #: ``{project name: {account key: project role}}`` — the guide's
@@ -120,6 +125,18 @@ UAT_MEMBERSHIPS: dict[str, dict[str, ProjectRole]] = {
     },
     # Mirrors B — TE-C2 stays absent here too.
     "Project C": {
+        "te-c1": ProjectRole.CONTRIBUTOR,
+        "te-view": ProjectRole.VIEWER,
+    },
+    "Project D": {
+        "te-c1": ProjectRole.CONTRIBUTOR,
+        "te-view": ProjectRole.VIEWER,
+    },
+    "Project E": {
+        "te-c1": ProjectRole.CONTRIBUTOR,
+        "te-view": ProjectRole.VIEWER,
+    },
+    "Project F": {
         "te-c1": ProjectRole.CONTRIBUTOR,
         "te-view": ProjectRole.VIEWER,
     },
@@ -159,19 +176,100 @@ DATE_OFFSETS: tuple[int, ...] = (
     160,
 )
 
-#: ``{pathogen stem: lineage values}`` — schema-valid free strings.
-#: mpox/sarscov feed the dashboard's lineage checkboxes (``lineage_clade_name``
-#: facet); cholera/ecoli have no clade field, so they only carry
-#: ``lineage_name`` (ecoli's values are phylogroups).
+#: ``{pathogen stem: lineage values}`` — schema-valid free strings, one
+#: entry per stem whose schema HAS a lineage field: cholera/ecoli carry
+#: ``lineage_name`` (ecoli's values are phylogroups), mpox/sarscov/malaria*
+#: ``lineage_clade_name``, which is what the dashboard's lineage facet reads.
+#: klebsiella has no lineage field at all — its typing fields are K/O/ST,
+#: seeded through FIXTURE_FIELDS.
 LINEAGES: dict[str, tuple[str, ...]] = {
     "cholera": ("O1 El Tor", "O1 Classical", "O139"),
     "ecoli": ("B2", "B1", "A"),
     "mpox": ("Clade I", "Clade II", "Clade IIb"),
     "sarscov": ("BA.2", "BA.5", "XBB.1.5"),
+    "malariaHuman": ("3D7", "HB3", "Dd2"),
+    "malariaVector": ("Gambiae", "Arabiensis", "Coluzzii"),
 }
 
-#: ``{pathogen stem: {country: sample_collected_by}}`` — required enum
-#: values for mpox/sarscov (cholera does not ask for the collector).
+#: ``{stem: lineage property name}`` — which of the two lineage fields the
+#: stem's schema defines.
+LINEAGE_FIELD: dict[str, str] = {
+    "cholera": "lineage_name",
+    "ecoli": "lineage_name",
+    "mpox": "lineage_clade_name",
+    "sarscov": "lineage_clade_name",
+    "malariaHuman": "lineage_clade_name",
+    "malariaVector": "lineage_clade_name",
+}
+
+#: ``{stem: {field: fixture value}}`` — the values the acceptance suite pins
+#: (see test_seed_uat_data) plus the typing fields the map filters read. A
+#: tuple cycles by isolate number; ``{isolate_id}`` is formatted per isolate.
+#: A field the schema doesn't define is dropped (all seven schemas are
+#: ``additionalProperties: false``), and an enum miss falls back to the row's
+#: enum pick — a fixture value must never make a row invalid.
+FIXTURE_FIELDS: dict[str, dict[str, Any]] = {
+    "cholera": {
+        "study_id": "UAT-STUDY",
+        "specimen_source_material_category": "Human Clinical Specimen",
+        "biospecimen": "Stool",
+        # The Map Display options cholera offers (sequence_type, serogroup,
+        # serotype, biotype) — free strings in cholera.json. Without these the
+        # map tab had no field with data and rendered zeros next to a populated
+        # isolates table.
+        "sequence_type": ("ST-141", "ST-37", "ST-614"),
+        "serogroup": ("O1", "O139"),
+        "serotype": ("O1 Ogawa", "O1 Inaba", "O139"),
+        "biotype": ("El Tor", "Classical"),
+    },
+    "ecoli": {
+        "study_id": "UAT-STUDY",
+        "fasta_file_name": "{isolate_id}.fasta",
+        "specimen_source_material_category": "Human Clinical",
+        "biospecimen": "Feces/Stool",
+        "organism": "Escherichia coli",
+        "purpose_of_sampling": "Non-Targeted: Surveillance",
+        "host_scientific_name": "Homo Sapiens",
+        "O_type": ("O157", "O26", "O103"),
+        "serotype": ("O157:H7", "O26:H11", "O103:H2"),
+        "sequence_type": ("ST131", "ST11", "ST10"),
+    },
+    "mpox": {
+        "purpose_of_sampling": "Surveillance",
+        "organism": "Mpox virus",
+    },
+    "sarscov": {
+        "organism": "Severe Acute Respiratory Syndrome Coronavirus 2",
+        "host_scientific_name": "Homo Sapiens",
+    },
+    "klebsiella": {
+        "study_id": "UAT-STUDY",
+        "fasta_file_name": "{isolate_id}.fasta",
+        "specimen_source_material_category": "Human Clinical",
+        "biospecimen": "Blood",
+        "organism": "Klebsiella pneumoniae",
+        "host_scientific_name": "Homo Sapiens",
+        "K_type": ("K1", "K2", "K57"),
+        "O_type": ("O1", "O2", "O3"),
+        "sequence_type": ("ST15", "ST147", "ST23"),
+    },
+    "malariaHuman": {
+        "organism": "Plasmodium Falciparum",
+        "host_scientific_name": "Homo Sapiens",
+        "host_disease": "Malaria",
+        "sequencing_instrument": "Illumina",
+    },
+    "malariaVector": {
+        "second_host_scientific_name": "Anopheles Gambiae",
+        "sequencing_instrument": "Illumina",
+    },
+}
+
+#: ``{pathogen stem: {country: sample_collected_by}}`` — pinned collector
+#: enums for the stems that ask for one and the acceptance suite asserts on
+#: (mpox, sarscov); malaria* has no pinned value, its required-fill picks a
+#: country-tagged enum itself. GEO_SPOTS only yields South Africa/Kenya —
+#: both keys exist per stem.
 COLLECTORS: dict[str, dict[str, str]] = {
     "mpox": {
         "South Africa": "National Institute for Communicable Diseases (Parasitology Reference Unit) (South Africa)",
@@ -232,6 +330,33 @@ UAT_SUBMISSIONS: dict[str, list[dict[str, Any]]] = {
             "isolates": 16,
         },
     ],
+    "Project D": [
+        {
+            "name": "UAT-D published",
+            "prefix": "UAT-D",
+            "owner": "te-c1",
+            "status": SubmissionStatus.PUBLISHED,
+            "isolates": 8,
+        },
+    ],
+    "Project E": [
+        {
+            "name": "UAT-E published",
+            "prefix": "UAT-E",
+            "owner": "te-c1",
+            "status": SubmissionStatus.PUBLISHED,
+            "isolates": 8,
+        },
+    ],
+    "Project F": [
+        {
+            "name": "UAT-F published",
+            "prefix": "UAT-F",
+            "owner": "te-c1",
+            "status": SubmissionStatus.PUBLISHED,
+            "isolates": 8,
+        },
+    ],
 }
 
 
@@ -259,11 +384,13 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--schemas-dir",
-            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", ""),
+            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", "")
+            or str(PACKAGED_SCHEMAS_DIR),
             help=(
-                "Directory of per-pathogen JSON schemas (agari-stack/schemas) "
-                "— required, the UAT projects are built on them. Defaults to "
-                "AGARI_SEED_SCHEMAS_DIR."
+                "Directory of per-pathogen JSON schemas — required, the UAT "
+                "projects are built on them. Defaults to "
+                "AGARI_SEED_SCHEMAS_DIR, else the schemas shipped with the "
+                "image (agari-platform/schemas)."
             ),
         )
         parser.add_argument(
@@ -315,7 +442,13 @@ class Command(BaseCommand):
         with transaction.atomic():
             orgs = self._seed_organisations()
             users = self._seed_users(password, orgs)
-            projects = self._seed_projects(schemas_dir, orgs, users)
+            # System reference data first: every pathogen + schema, with this
+            # run's JSON — the same loader seed_dev_data and
+            # `manage.py load_system` use, so no run can leave a stale schema.
+            pathogens = load_pathogens(
+                schemas_dir, description=DESCRIPTION, out=self.stdout.write
+            )
+            projects = self._seed_projects(pathogens, orgs, users)
             isolate_ids = self._seed_submissions(projects, users)
 
         self._index_search(isolate_ids)
@@ -410,9 +543,13 @@ class Command(BaseCommand):
     # -- projects -----------------------------------------------------------
 
     def _seed_projects(
-        self, schemas_dir: Path, orgs: dict[str, Organisation], users: dict[str, Any]
+        self,
+        pathogens: dict[str, Any],
+        orgs: dict[str, Organisation],
+        users: dict[str, Any],
     ) -> dict[str, Project]:
-        """The guide's three fixtures: A private, B semi-private, public.
+        """The guide's fixtures: A private, B semi-private, public, plus D/E/F
+        for the pathogens the guide never named.
 
         Memberships follow the mapping table — TE-C2 absent from Project B,
         the public project memberless. Re-seeding resets privacy and roles a
@@ -425,7 +562,7 @@ class Command(BaseCommand):
                 organisation=orgs["UAT"],
                 defaults={
                     "description": f"UAT fixture {fixture} — see the acceptance test guide.",
-                    "pathogen": self._seed_pathogen(stem, schemas_dir),
+                    "pathogen": pathogens[stem],
                     "privacy": privacy,
                     "user": users["te-owner"],
                 },
@@ -453,32 +590,6 @@ class Command(BaseCommand):
                     membership.save(update_fields=["role"])
             projects[name] = project
         return projects
-
-    def _seed_pathogen(self, stem: str, schemas_dir: Path) -> Pathogen:
-        """Pathogen + schema from ``--schemas-dir`` (names shared with
-        ``seed_dev_data`` through its ``PATHOGENS`` table)."""
-        name, scientific_name = PATHOGENS[stem]
-        pathogen, created = Pathogen.objects.get_or_create(
-            name=name,
-            defaults={"scientific_name": scientific_name, "description": DESCRIPTION},
-        )
-        if created:
-            self.stdout.write(f"  pathogen: {name}")
-        schema_file = schemas_dir / f"{stem}.json"
-        if not schema_file.is_file():
-            raise CommandError(f"{schema_file} not found in {schemas_dir}")
-        schema, _ = Schema.objects.get_or_create(
-            pathogen=pathogen,
-            name=stem,
-            defaults={
-                "schema": json.loads(schema_file.read_text()),
-                "description": DESCRIPTION,
-            },
-        )
-        if pathogen.schema_id is None:
-            pathogen.schema = schema
-            pathogen.save(update_fields=["schema"])
-        return pathogen
 
     # -- submissions ---------------------------------------------------------
 
@@ -531,9 +642,11 @@ class Command(BaseCommand):
             else IsolateStatus.VALIDATED
         )
         isolates: list[Isolate] = []
+        current = submission.project.pathogen.schema
+        schema = (current.schema if current is not None else None) or {}
         for n in range(1, fixture["isolates"] + 1):
             isolate_id = f"{fixture['prefix']}-{n:03d}"
-            data = self._isolate_data(stem, isolate_id, n)
+            data = self._isolate_data(stem, isolate_id, n, schema)
             isolate, created = Isolate.objects.get_or_create(
                 submission=submission,
                 isolate_id=isolate_id,
@@ -599,11 +712,31 @@ class Command(BaseCommand):
             s3.put_object(file.object_id, payload, content_type="text/tab-separated-values")
 
     @staticmethod
-    def _isolate_data(stem: str, isolate_id: str, n: int) -> dict[str, Any]:
-        """Schema-valid row for pathogen ``stem`` — geo cycles through
-        :data:`GEO_SPOTS`, dates through :data:`DATE_OFFSETS`."""
+    def _isolate_data(
+        stem: str, isolate_id: str, n: int, schema: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Schema-valid row for pathogen ``stem`` — three layers, so a new
+        pathogen needs no branch here:
+
+        1. always: identity, geography, collection date (cycling
+           :data:`GEO_SPOTS`/:data:`DATE_OFFSETS` — cross-country rows across
+           the last 12 months, which is what the dashboard reads);
+        2. :data:`LINEAGES` + :data:`FIXTURE_FIELDS`: the fixture values the
+           acceptance suite pins, plus the typing fields the map filters read;
+        3. everything the schema still requires: enums are picked (country for
+           collectors, a human source where offered, else cycled by row), dates
+           from step 1, numbers from ``n``.
+
+        All seven schemas are ``additionalProperties: false``, so a value is
+        only written when the schema defines the field — the minimal schemas
+        the unit tests write don't declare that, so their rows keep the
+        fixture values the suite asserts on. An enum miss falls back to step
+        3's pick: a fixture value must never make a row invalid.
+        """
         country, province = GEO_SPOTS[(n - 1) % len(GEO_SPOTS)]
         collected = date.today() - timedelta(days=DATE_OFFSETS[(n - 1) % len(DATE_OFFSETS)])
+        properties: dict[str, Any] = schema.get("properties") or {}
+        closed = schema.get("additionalProperties") is False
         data: dict[str, Any] = {
             "isolate_id": isolate_id,
             "specimen_collector_sample_id": f"COL-{isolate_id}",
@@ -611,48 +744,57 @@ class Command(BaseCommand):
             "geo_loc_name_state_province_territory": province,
             "sample_collection_date": collected.isoformat(),
         }
-        lineage = LINEAGES[stem][(n - 1) % len(LINEAGES[stem])]
-        if stem == "cholera":
-            data.update(
-                study_id="UAT-STUDY",
-                specimen_source_material_category="Human Clinical Specimen",
-                biospecimen="Stool",
-                lineage_name=lineage,
+
+        def put(field: str, value: Any) -> None:
+            if closed and field not in properties:
+                return
+            prop = properties.get(field) or {}
+            enum = _enum_values(prop)
+            if enum and value not in enum:
+                value = _enum_pick(field, prop, country, n)
+            data[field] = value
+
+        lineage_values = LINEAGES.get(stem)
+        lineage_field = LINEAGE_FIELD.get(stem)
+        if lineage_values and lineage_field:
+            put(lineage_field, lineage_values[(n - 1) % len(lineage_values)])
+
+        for field, raw in FIXTURE_FIELDS.get(stem, {}).items():
+            value = raw[(n - 1) % len(raw)] if isinstance(raw, tuple) else raw
+            if isinstance(value, str):
+                value = value.format(isolate_id=isolate_id)
+            put(field, value)
+
+        collectors = COLLECTORS.get(stem)
+        if collectors and (not closed or "sample_collected_by" in properties):
+            put(
+                "sample_collected_by",
+                collectors.get(country) or next(iter(collectors.values())),
             )
-        elif stem == "mpox":
-            data.update(
-                sample_collected_by=COLLECTORS["mpox"][country],
-                purpose_of_sampling="Surveillance",
-                organism="Mpox virus",
-                lineage_clade_name=lineage,
-            )
-        elif stem == "ecoli":
-            # Required fields per ecoli.json (fasta_file_name,
-            # specimen_source_material_category, biospecimen) plus free-string
-            # serotype/ST/O-type so the map filters have material to show.
-            o_types = ("O157", "O26", "O103")
-            serotypes = ("O157:H7", "O26:H11", "O103:H2")
-            sequence_types = ("ST131", "ST11", "ST10")
-            data.update(
-                study_id="UAT-STUDY",
-                fasta_file_name=f"{isolate_id}.fasta",
-                specimen_source_material_category="Human Clinical",
-                biospecimen="Feces/Stool",
-                organism="Escherichia coli",
-                purpose_of_sampling="Non-Targeted: Surveillance",
-                host_scientific_name="Homo Sapiens",
-                lineage_name=lineage,
-                O_type=o_types[(n - 1) % len(o_types)],
-                serotype=serotypes[(n - 1) % len(serotypes)],
-                sequence_type=sequence_types[(n - 1) % len(sequence_types)],
-            )
-        else:  # sarscov
-            data.update(
-                sample_collected_by=COLLECTORS["sarscov"][country],
-                organism="Severe Acute Respiratory Syndrome Coronavirus 2",
-                host_scientific_name="Homo Sapiens",
-                lineage_clade_name=lineage,
-            )
+
+        for field in schema.get("required", []):
+            if field in data:
+                continue
+            prop = properties.get(field) or {}
+            if _enum_values(prop):
+                value = _enum_pick(field, prop, country, n)
+            elif prop.get("format") == "date" or field.endswith("_date"):
+                value = collected.isoformat()
+            elif prop.get("type") == "integer":
+                value = n
+            elif prop.get("type") == "number":
+                value = float(n)
+            elif "file_name" in field:
+                suffix = "fasta" if "fasta" in field else "tsv"
+                value = f"{isolate_id}.{suffix}"
+            elif field == "sequenced_by":
+                value = "UAT Sequencing Centre"
+            elif field == "organism":
+                value = PATHOGENS[stem][1]
+            else:
+                value = f"UAT {field.replace('_', ' ')}"
+            put(field, value)
+
         return data
 
     def _delete(self) -> None:
@@ -740,6 +882,37 @@ class Command(BaseCommand):
 def _fasta_bytes(isolate_id: str) -> bytes:
     """A minimal valid FASTA record — sequence content is not under test."""
     return f">{isolate_id}\n{'ACGT' * 30}\n".encode()
+
+
+def _enum_values(prop: dict[str, Any]) -> list[Any] | None:
+    """The enum a property constrains to — top level, or inside ``oneOf``/
+    ``anyOf`` (malariaVector's ``organism`` is a oneOf of an enum branch and
+    an empty-string branch, which a naive ``prop["enum"]`` misses)."""
+    if prop.get("enum"):
+        return list(prop["enum"])
+    for branch in (*prop.get("oneOf", []), *prop.get("anyOf", [])):
+        if isinstance(branch, dict) and branch.get("enum"):
+            return list(branch["enum"])
+    return None
+
+
+def _enum_pick(field: str, prop: dict[str, Any], country: str, n: int) -> Any:
+    """A valid enum value for a generated field.
+
+    Collectors must name the isolate's country (the ~164 options are
+    country-tagged), a specimen source should be human clinical when the
+    schema offers one, everything else cycles by row — deterministic, so a
+    re-seed reproduces the same rows.
+    """
+    enum = _enum_values(prop) or []
+    prefer = None
+    if field == "sample_collected_by":
+        prefer = next((v for v in enum if country.lower() in str(v).lower()), None)
+    elif field == "specimen_source_material_category":
+        prefer = next((v for v in enum if "human" in str(v).lower()), None)
+    if prefer is not None:
+        return prefer
+    return enum[(n - 1) % len(enum)]
 
 
 def _tsv_bytes(rows: list[dict[str, Any]]) -> bytes:

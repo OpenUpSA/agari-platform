@@ -112,6 +112,10 @@ services:
       - |
         set -e
         python manage.py migrate --noinput
+        # Same as the Helm hook Job: system reference data (pathogens, schemas,
+        # search index) ships with the image, so a migrated database works
+        # without any fixture seed.
+        python manage.py load_system
         if [ -n "$AGARI_ADMIN_EMAIL" ]; then
           python manage.py bootstrap_admin
         fi

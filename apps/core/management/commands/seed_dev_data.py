@@ -13,9 +13,11 @@ What it creates, all idempotently (re-running is safe):
   ``agari-service-account@agari.localhost``) and each project role
   (``attr-project-admin@agari.localhost``, ...), signed in by magic link or
   the password below;
-* one pathogen + schema per ``*.json`` in ``--schemas-dir`` (the reference
-  schemas kept in ``agari-stack/schemas/``), and one public project per
-  pathogen, split across the two organisations.
+* one public project per pathogen, split across the two organisations. The
+  pathogens and schemas come from the shared loader
+  (``apps.pathogens.system_seed`` — the same one ``manage.py load_system``
+  runs from the deploy path), so a fixture run also refreshes any schema
+  whose JSON changed.
 
 Users are created with ``accepted_terms=True`` so the SPA drops them straight
 onto ``/projects`` instead of the terms screen. ``sync_roles`` runs first so
@@ -24,7 +26,6 @@ the global-role groups exist to add people to.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,7 @@ from apps.core.enums import OrgRole, Privacy, ProjectRole
 from apps.core.roles import ROLE_CATALOGUE, sync_roles
 from apps.organisations.models import Organisation
 from apps.organisations.services import add_org_member
-from apps.pathogens.models import Pathogen, Schema
+from apps.pathogens.system_seed import PACKAGED_SCHEMAS_DIR, PATHOGENS, load_pathogens
 from apps.projects.models import Project, ProjectMembership
 
 __all__ = ["Command"]
@@ -47,17 +48,8 @@ __all__ = ["Command"]
 DEFAULT_PASSWORD_ENV = "AGARI_SEED_PASSWORD"
 DEFAULT_PASSWORD = "agari-seed"
 
-#: ``{schema file stem: (pathogen name, scientific name)}`` - the names double
-#: as the SPA's ``getPathogenTypeFromId`` keys, so keep them matching.
-PATHOGENS: dict[str, tuple[str, str]] = {
-    "cholera": ("Cholera", "Vibrio cholerae"),
-    "ecoli": ("Escherichia coli", "Escherichia coli"),
-    "klebsiella": ("Klebsiella pneumoniae", "Klebsiella pneumoniae"),
-    "malariaHuman": ("Malaria (human)", "Plasmodium falciparum"),
-    "malariaVector": ("Malaria (vector)", "Anopheles gambiae"),
-    "mpox": ("Mpox", "Monkeypox virus"),
-    "sarscov": ("COVID-19", "Severe acute respiratory syndrome coronavirus 2"),
-}
+#: ``PATHOGENS`` is re-exported from the shared system seed — existing imports
+#: of ``seed_dev_data.PATHOGENS`` (tests, seed_uat_data) keep working.
 
 #: ``{key: (name, abbreviation, url)}`` - seeded in this order, projects are
 #: dealt out round-robin across them.
@@ -109,11 +101,12 @@ class Command(BaseCommand):
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
             "--schemas-dir",
-            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", ""),
+            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", "")
+            or str(PACKAGED_SCHEMAS_DIR),
             help=(
-                "Directory of per-pathogen JSON schemas (agari-stack/schemas). "
-                "Empty skips pathogens and projects. Defaults to "
-                "AGARI_SEED_SCHEMAS_DIR."
+                "Directory of per-pathogen JSON schemas. Defaults to "
+                "AGARI_SEED_SCHEMAS_DIR, else the schemas shipped with the "
+                "image (agari-platform/schemas)."
             ),
         )
         parser.add_argument(
@@ -143,14 +136,16 @@ class Command(BaseCommand):
         sync_roles()
 
         password = os.environ.get(options["password_env"]) or DEFAULT_PASSWORD
-        schemas_dir = Path(options["schemas_dir"]) if options["schemas_dir"] else None
+        if not options["schemas_dir"]:
+            # Only reachable by an explicit `--schemas-dir ""`.
+            raise CommandError("No --schemas-dir given (empty string)")
+        schemas_dir = Path(options["schemas_dir"])
 
         with transaction.atomic():
             orgs = self._seed_organisations()
             users = self._seed_users(password)
             self._seed_memberships(orgs, users)
-            if schemas_dir is not None:
-                self._seed_projects(schemas_dir, orgs, users)
+            self._seed_projects(schemas_dir, orgs, users)
 
         user_count = len(GLOBAL_ROLES) + len(ORG_ROLES) * len(ORGANISATIONS) + len(PROJECT_ROLES)
         self.stdout.write(
@@ -235,38 +230,19 @@ class Command(BaseCommand):
     ) -> None:
         project_roles = dict(PROJECT_ROLES)
         dealt = 0
-        for stem, (name, scientific_name) in PATHOGENS.items():
-            schema_file = schemas_dir / f"{stem}.json"
-            if not schema_file.is_file():
-                raise CommandError(f"{schema_file} not found in {schemas_dir}")
-
-            pathogen, created = Pathogen.objects.get_or_create(
-                name=name,
-                defaults={
-                    "scientific_name": scientific_name,
-                    "description": DESCRIPTION,
-                },
-            )
-            if created:
-                self.stdout.write(f"  pathogen: {name}")
-            schema, _ = Schema.objects.get_or_create(
-                pathogen=pathogen,
-                name=stem,
-                defaults={
-                    "schema": json.loads(schema_file.read_text()),
-                    "description": DESCRIPTION,
-                },
-            )
-            if pathogen.schema_id is None:
-                pathogen.schema = schema
-                pathogen.save(update_fields=["schema"])
-
+        # Pathogens + schemas come from the shared loader (what
+        # `manage.py load_system` runs), so this run also refreshes any
+        # schema whose JSON changed on disk.
+        pathogens = load_pathogens(
+            schemas_dir, description=DESCRIPTION, out=self.stdout.write
+        )
+        for stem, (name, _scientific_name) in PATHOGENS.items():
             project, created = Project.objects.get_or_create(
                 name=f"{name} reference project",
                 organisation=orgs[dealt % len(orgs)],
                 defaults={
                     "description": DESCRIPTION,
-                    "pathogen": pathogen,
+                    "pathogen": pathogens[stem],
                     # The creator is the owner of whichever org the project
                     # lands in, which is what POST /projects/ would do.
                     "user": users["org"][dealt % len(orgs)]["agari-org-owner"],

@@ -123,6 +123,28 @@ def test_compose_creates_the_first_admin_the_same_way():
 
 
 # ---------------------------------------------------------------------------
+# System seed
+# ---------------------------------------------------------------------------
+
+
+def test_the_system_seed_runs_after_migrate_in_both_deploy_paths():
+    """Pathogens + schemas are not fixture data: both assets must run
+    `manage.py load_system` right after migrate — otherwise a deployment has
+    no pathogens to select until someone runs a seed by hand."""
+    assets = {
+        "helm migrate Job": (TEMPLATES_DIR / "migrate-job.yaml").read_text(),
+        "compose migrate service": "\n".join(
+            yaml.safe_load(COMPOSE.read_text())["services"]["migrate"]["command"]
+        ),
+    }
+    for name, script in assets.items():
+        assert "manage.py load_system" in script, f"{name} never loads the system seed"
+        assert script.index("manage.py migrate") < script.index("manage.py load_system"), (
+            f"{name}: load_system must run after migrate"
+        )
+
+
+# ---------------------------------------------------------------------------
 # Documentation
 # ---------------------------------------------------------------------------
 

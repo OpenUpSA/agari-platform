@@ -1,0 +1,3482 @@
+{
+  "type": "object",
+  "required": [
+    "study_id",
+    "fasta_file_name",
+    "specimen_collector_sample_id",
+    "isolate_id",
+    "geo_loc_name_country",
+    "geo_loc_name_state_province_territory",
+    "sample_collection_date",
+    "specimen_source_material_category",
+    "biospecimen"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "study_id": {
+      "name": "Study ID",
+      "x-hint": "Required field.",
+      "description": "A sequence of characters used to identify, name, or characterize the study.",
+      "type": "string"
+    },
+    "fasta_file_name": {
+      "name": "FASTA File",
+      "x-hint": "Required field: Filename needs to match FASTA filename exactly.",
+      "description": "The name of the FASTA file containing the sequence data.",
+      "type": "string"
+    },
+    "fasta_header_name": {
+      "name": "FASTA Header",
+      "x-hint": "FASTA header name needs to match the record in the attached FASTA file.",
+      "description": "The name given to the sequence in the FASTA file header.",
+      "type": "string"
+    },
+    "isolate_id": {
+      "name": "Isolate ID",
+      "x-hint": "Required field: needs to be unique value.",
+      "description": "The user-defined identifier for the isolate, as provided by the laboratory that originally isolated the isolate.",
+      "type": "string"
+    },
+    "specimen_collector_sample_id": {
+      "name": "Sample ID",
+      "x-hint": "Required field.",
+      "description": "The specimen_collector_sample_identifier is a unique name or label assigned by the sample collector to each sample.",
+      "type": "string"
+    },
+    "case_id": {
+      "name": "Case ID",
+      "x-hint": "Enter a text value.",
+      "description": "The identifier used to specify an epidemiologically detected case of disease.",
+      "type": "string"
+    },
+    "outbreak_id": {
+      "name": "Outbreak ID",
+      "x-hint": "Enter a text value.",
+      "description": "The identifier assigned by public health authorities to a cluster or outbreak (e.g. a foodborne STEC outbreak) that the isolate is linked to.",
+      "type": "string"
+    },
+    "biosample_accession": {
+      "name": "BioSample Accession",
+      "x-hint": "Enter a text value.",
+      "description": "describes the identifier assigned to a BioSample in International Nucleotide Sequence Database Collaboration (INSDC) archives",
+      "type": "string"
+    },
+    "sra_accession": {
+      "name": "SRA Accession",
+      "x-hint": "Enter a text value.",
+      "description": "The Sequence Read Archive (SRA), European Nucleotide Archive (ENA) or DDBJ Sequence Read Archive (DRA) accession for the raw reads.",
+      "type": "string"
+    },
+    "assembly_accession": {
+      "name": "Assembly Accession",
+      "x-hint": "Enter a text value.",
+      "description": "The versioned identifier assigned to an assembly in one of the International Nucleotide Sequence Database Collaboration (INSDC) repositories.",
+      "type": "string"
+    },
+    "sample_collected_by": {
+      "name": "Collected By",
+      "x-hint": "Enter a text value.",
+      "description": "The name of the agency that collected the original sample.",
+      "type": "string"
+    },
+    "sample_collection_date": {
+      "name": "Collection Date",
+      "x-hint": "Required field: Date needs to be before the Sample Receive date. Only use YYYY-MM-DD format (e.g. 2025-10-29).",
+      "description": "The date on which the sample was collected.",
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+      "format": "date"
+    },
+    "sample_receive_date": {
+      "name": "Received Date",
+      "x-hint": "Date needs to be after the Sample Collection date. Only use YYYY-MM-DD format (e.g. 2025-10-29).",
+      "description": "The date on which the sample was received at the laboratory.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "specimen_source_material_category": {
+      "name": "Source Material",
+      "x-hint": "Required field: select a value from the template list.",
+      "description": "A high-level category describing where the specimen came from (human, animal, food or environment).",
+      "type": "string",
+      "enum": [
+        "Human Clinical",
+        "Human Clinical Specimen - Invasive",
+        "Human Clinical Specimen - Non-Invasive",
+        "Human Carriage/Screening",
+        "Animal",
+        "Livestock",
+        "Wild Animal",
+        "Companion Animal",
+        "Avian - Domesticated",
+        "Avian - Wild",
+        "Food",
+        "Animal Feed",
+        "Environmental",
+        "Built Environment",
+        "Natural Environment",
+        "Water",
+        "Wastewater",
+        "Missing",
+        "Not Collected",
+        "Not Provided",
+        "Not Applicable",
+        "Restricted Access"
+      ]
+    },
+    "specimen_source_context": {
+      "name": "Source Context",
+      "x-hint": "Enter a text value.",
+      "description": "Free-text context for the source, e.g. ward or unit, farm type, food product, abattoir, water source.",
+      "type": "string"
+    },
+    "biospecimen": {
+      "name": "Biospecimen",
+      "x-hint": "Required field: select a value from the template list.",
+      "description": "The type of specimen from which the isolate was obtained.",
+      "type": "string",
+      "enum": [
+        "Bacterial Isolate",
+        "Feces/Stool",
+        "Rectal Swab",
+        "Fecal Swab",
+        "Urine",
+        "Blood",
+        "Cerebrospinal Fluid",
+        "Pleural Fluid",
+        "Peritoneal Fluid",
+        "Bile",
+        "Sputum",
+        "Tracheal Aspirate",
+        "Bronchoalveolar Lavage Fluid",
+        "Pus",
+        "Abscess",
+        "Wound",
+        "Wound Swab",
+        "Swab from Surgical Wound",
+        "Skin/Subcutaneous Tissue",
+        "Central Venous Catheter",
+        "Urinary Catheter",
+        "Swabbed Material",
+        "Caecum",
+        "Caecal Content",
+        "Carcass Swab",
+        "Milk",
+        "Raw Milk",
+        "Meat",
+        "Ground Meat",
+        "Fresh Produce",
+        "Food Material",
+        "Animal Feed",
+        "Manure",
+        "Water",
+        "Drinking Water",
+        "Irrigation Water",
+        "Surface Water",
+        "Waste Water",
+        "Sewage",
+        "Soil",
+        "Biofilm Material",
+        "Swab of Inanimate Object",
+        "Missing",
+        "Not Collected",
+        "Not Provided",
+        "Not Applicable",
+        "Restricted Access"
+      ]
+    },
+    "other_biospecimen": {
+      "name": "Other Biospecimen",
+      "x-hint": "Enter a text value.",
+      "description": "The type of specimen from which the isolate was obtained, if not in the template list.",
+      "type": "string"
+    },
+    "purpose_of_sampling": {
+      "name": "Sampling Purpose",
+      "x-hint": "Select a value from the template list.",
+      "description": "Describes the reason that the sample was collected.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Targeted: Vaccine Escape Surveillance",
+            "Targeted: Cluster/Outbreak Investigation",
+            "Non-Targetted:Research",
+            "Longitudinal Surveillance Strategy",
+            "Targeted: Severe Disease Investigation",
+            "Targeted: Drug Resistance Investigation",
+            "Targeted: Other",
+            "Non-Targeted: Diagnostic Testing",
+            "Non-Targeted: Surveillance",
+            "Non-Targeted: Reference Laboratory",
+            "Non-Targeted: Other",
+            "Targeted: Foodborne Illness Investigation",
+            "Targeted: One Health Surveillance",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "geo_loc_name_country": {
+      "name": "Country",
+      "x-hint": "Required field: select a country from the template Country list.",
+      "description": "country of origin of the sample",
+      "type": "string",
+      "enum": [
+        "Algeria",
+        "Angola",
+        "Benin",
+        "Botswana",
+        "Burkina Faso",
+        "Burundi",
+        "Cameroon",
+        "Cape Verde",
+        "Central African Republic",
+        "Chad",
+        "Comoros",
+        "Democratic Republic of Congo",
+        "Republic of the Congo",
+        "Côte d'Ivoire",
+        "Djibouti",
+        "Egypt",
+        "Equatorial Guinea",
+        "Eritrea",
+        "Eswatini",
+        "Ethiopia",
+        "Gabon",
+        "Gambia",
+        "Ghana",
+        "Guinea",
+        "Guinea Bissau",
+        "Kenya",
+        "Lesotho",
+        "Liberia",
+        "Libya",
+        "Madagascar",
+        "Malawi",
+        "Mali",
+        "Mauritania",
+        "Mauritius",
+        "Morocco",
+        "Mozambique",
+        "Namibia",
+        "Niger",
+        "Nigeria",
+        "Rwanda",
+        "Sao Tome and Principe",
+        "Senegal",
+        "Seychelles",
+        "Sierra Leone",
+        "Somalia",
+        "South Africa",
+        "South Sudan",
+        "Sudan",
+        "Tanzania",
+        "Togo",
+        "Tunisia",
+        "Uganda",
+        "Western Sahara",
+        "Zambia",
+        "Zimbabwe"
+      ]
+    },
+    "geo_loc_name_state_province_territory": {
+      "name": "Province",
+      "x-hint": "Required field: select a state from the template State list.",
+      "description": "describes the state, province, or territory of origin of the sample",
+      "type": "string",
+      "enum": [
+        "Adrar DZA",
+        "Aïn Defla",
+        "Aïn Témouchent",
+        "Algiers",
+        "Annaba",
+        "Batna",
+        "Béchar",
+        "Béjaïa",
+        "Biskra",
+        "Blida",
+        "Bordj Badji Mokhtar",
+        "Bordj Bou Arréridj",
+        "Bouira",
+        "Boumerdès",
+        "Chlef",
+        "Constantine",
+        "Djanet",
+        "Djelfa",
+        "El Bayadh",
+        "El Meghaier",
+        "El Meniaa",
+        "El Oued",
+        "El Tarf",
+        "Ghardaïa",
+        "Guelma",
+        "Illizi",
+        "In Guezzam",
+        "In Salah",
+        "Jijel",
+        "Khenchela",
+        "Ksar Chellala",
+        "Laghouat",
+        "Mascara",
+        "Médéa",
+        "Mila",
+        "Mostaganem",
+        "M'Sila",
+        "Naâma",
+        "Oran",
+        "Ouargla",
+        "Ouled Djellal",
+        "Oum el Bouaghi",
+        "Relizane",
+        "Saïda",
+        "Sétif",
+        "Sidi Bel Abbès",
+        "Skikda",
+        "Souk Ahras",
+        "Tamanghasset",
+        "Tébessa",
+        "Tiaret",
+        "Timimoun",
+        "Tindouf",
+        "Tipaza",
+        "Tissemsilt",
+        "Tizi Ouzou",
+        "Tlemcen",
+        "Touggourt",
+        "Bengo",
+        "Benguela",
+        "Bié",
+        "Cabinda",
+        "Cuando",
+        "Cubango",
+        "Cuanza Norte",
+        "Cuanza Sul",
+        "Cunene",
+        "Icolo e Bengo",
+        "Huambo",
+        "Huíla",
+        "Luanda",
+        "Lunda Norte",
+        "Lunda Sul",
+        "Malanje",
+        "Moxico",
+        "Moxico Leste",
+        "Namibe",
+        "Uíge",
+        "Zaire",
+        "Alibori",
+        "Atakcora",
+        "Atlantique",
+        "Borgou",
+        "Collines",
+        "Donga",
+        "Couffo",
+        "Littoral BEN",
+        "Mono",
+        "Ouémé",
+        "Plateau NGA",
+        "Zou",
+        "Central MWI",
+        "Chobe",
+        "Francistown",
+        "Gaborone",
+        "Ghanzi",
+        "Jwaneng",
+        "Kgalagadi",
+        "Kgatleng",
+        "Kweneng",
+        "Lobatse",
+        "North-East BWA",
+        "North-West BWA",
+        "Selibe Phikwe",
+        "South-East",
+        "Southern BWA",
+        "Sowa Town",
+        "Boucle du Mouhoun",
+        "Cascades",
+        "Centre BFA",
+        "Centre-Est",
+        "Centre-Nord",
+        "Centre-Ouest",
+        "Centre-Sud",
+        "Est BFA",
+        "Haut-Bassins",
+        "Nord BFA",
+        "Plateau-Central",
+        "Sahel",
+        "Sud-Ouest BFA",
+        "Gitega",
+        "Buhumuza",
+        "Bujumbura",
+        "Burunga",
+        "Butanyerera",
+        "Adamaoua",
+        "Centre CMR",
+        "Est CMR",
+        "Extrême-Nord",
+        "Littoral CMR",
+        "Nord CMR",
+        "Nord-Ouest",
+        "Ouest",
+        "Sud",
+        "Sud-Ouest CMR",
+        "Boa Vista",
+        "Brava",
+        "Maio",
+        "Mosteiros",
+        "Paúl",
+        "Porto Novo",
+        "Praia",
+        "Ribeira Brava",
+        "Ribeira Grande",
+        "Ribeira Grande de Santiago",
+        "Sal",
+        "Santa Catarina",
+        "Santa Catarina do Fogo",
+        "Santa Cruz",
+        "São Domingos",
+        "São Filipe",
+        "São Lourenço dos Órgãos",
+        "São Miguel",
+        "São Salvador do Mundo",
+        "São Vicente",
+        "Tarrafal",
+        "Tarrafal de São Nicolau",
+        "Bamingui-Bangoran",
+        "Bangassou",
+        "Bangui",
+        "Basse-Kotto",
+        "Haute-Kotto",
+        "Haut-Mbomou",
+        "Kémo",
+        "Lobaye",
+        "Mambéré-Kadéï",
+        "Mbomou",
+        "Nana-Grébizi",
+        "Nana-Mambéré",
+        "Ombella-M'Poko",
+        "Ouaka",
+        "Ouham",
+        "Ouham-Pendé",
+        "Sangha-Mbaéré",
+        "Vakaga",
+        "Barh el Ghazel",
+        "Batha",
+        "Borkou",
+        "Chari-Baguirmi",
+        "Ennedi Est",
+        "Ennedi Ouest",
+        "Guéra",
+        "Hadjer-Lamis",
+        "Kanem",
+        "Lac",
+        "Logone Occidental",
+        "Logone Oriental",
+        "Mandoul",
+        "Mayo-Kebbi Est",
+        "Mayo-Kebbi Ouest",
+        "Moyen-Chari",
+        "Ouaddaï",
+        "Salamat",
+        "Sila",
+        "Tandjilé",
+        "Tibesti",
+        "N'Djamena",
+        "Wadi Fira",
+        "Mwali",
+        "N'gazidja",
+        "Ndzuwani",
+        "Bas-Uele",
+        "Équateur",
+        "Haut-Katanga",
+        "Haut-Lomami",
+        "Haut-Uele",
+        "Ituri",
+        "Kasai",
+        "Kasaï-Central",
+        "Kasaï-Oriental",
+        "Kinshasa",
+        "Kongo Central",
+        "Kwango",
+        "Kwilu",
+        "Lomami",
+        "Lualaba",
+        "Mai-Ndombe",
+        "Maniema",
+        "Mongala",
+        "Nord-Kivu",
+        "Nord-Ubangi",
+        "Sankuru",
+        "Sud-Kivu",
+        "Sud-Ubangi",
+        "Tanganyika",
+        "Tshopo",
+        "Tshuapa",
+        "Bouenza",
+        "Brazzaville",
+        "Cuvette",
+        "Cuvette-Ouest",
+        "Kouilou",
+        "Lékoumou",
+        "Likouala",
+        "Niari",
+        "Plateaux TGO",
+        "Pointe Noire",
+        "Pool",
+        "Sangha",
+        "Abidjan",
+        "Bas-Sassandra",
+        "Comoé",
+        "Denguélé",
+        "Gôh-Djiboua",
+        "Lacs",
+        "Lagunes",
+        "Montagnes",
+        "Sassandra-Marahoué",
+        "Savanes CIV",
+        "Vallée du Bandama",
+        "Woroba",
+        "Yamoussoukro",
+        "Zanzan",
+        "Ali Sabieh",
+        "Dikhil",
+        "Djibouti",
+        "Obock",
+        "Tadjourah",
+        "Arta",
+        "Ad Daqahliyah",
+        "Al Bahr al Ahmar",
+        "Al Buhayrah",
+        "Al Fayyum",
+        "Al Gharbiyah",
+        "Al Iskandariyah",
+        "Al Isma`iliyah",
+        "Al Jizah",
+        "Al Minufiyah",
+        "Al Minya",
+        "Al Qahirah",
+        "Al Qalyubiyah",
+        "Al Uqsur",
+        "Al Wadi al Jadid",
+        "As Suways",
+        "Ash Sharqiyah",
+        "Aswan",
+        "Asyut",
+        "Bani Suwayf",
+        "Bur Sa`id",
+        "Dumyat",
+        "Janub Sina'",
+        "Kafr ash Shaykh",
+        "Matruh",
+        "Qina",
+        "Shamal Sina'",
+        "Suhaj",
+        "Annobón",
+        "Bioko Norte",
+        "Bioko Sur",
+        "Centro Sur",
+        "Kié-Ntem",
+        "Litoral",
+        "Wele-Nzas",
+        "Djibloho",
+        "Anseba",
+        "Debub",
+        "Debubawi Keyih Bahri",
+        "Gash Barka",
+        "Ma'ikel",
+        "Semenawi Keyih Bahri",
+        "Hhohho",
+        "Lubombo",
+        "Manzini",
+        "Shiselweni",
+        "Addis Abeba",
+        "Afar",
+        "Amhara",
+        "Benshangul-Gumaz",
+        "Dire Dawa",
+        "Gambela Hizboch",
+        "Harari Hizb",
+        "Oromia",
+        "eDebub M'irab Ityop'iya Hizboch",
+        "YeDebub Biheroch Bihereseboch na Hizboch",
+        "Tigray",
+        "Sidama",
+        "Sumale",
+        "Southern Ethiopia Peoples",
+        "Estuaire",
+        "Haut-Ogooué",
+        "Moyen-Ogooué",
+        "Ngounié",
+        "Nyanga",
+        "Ogooué-Ivindo",
+        "Ogooué-Lolo",
+        "Ogooué-Maritime",
+        "Wouleu-Ntem",
+        "Banjul",
+        "Lower River",
+        "Central River",
+        "North Bank",
+        "Upper River",
+        "West Coast",
+        "Ahafo",
+        "Ashanti",
+        "Bono",
+        "Bono East",
+        "Central GHA",
+        "Eastern GHA",
+        "Greater Accra",
+        "North East GHA",
+        "Northern GHA",
+        "Oti",
+        "Savannah",
+        "Upper East",
+        "Upper West",
+        "Volta",
+        "Western North",
+        "Western GHA",
+        "Boké",
+        "Conakry",
+        "Faranah",
+        "Kankan",
+        "Kindia",
+        "Labé",
+        "Mamou",
+        "Nzérékoré",
+        "Bafatá",
+        "Biombo",
+        "Bissau",
+        "Bolama",
+        "Cacheu",
+        "Gabú",
+        "Oio",
+        "Quinara",
+        "Tombali",
+        "Baringo",
+        "Bomet",
+        "Bungoma",
+        "Busia",
+        "Elgeyo-Marakwet",
+        "Embu",
+        "Garissa",
+        "Homa Bay",
+        "Isiolo",
+        "Kajiado",
+        "Kakamega",
+        "Kericho",
+        "Kiambu",
+        "Kilifi",
+        "Kirinyaga",
+        "Kisii",
+        "Kisumu",
+        "Kitui",
+        "Kwale",
+        "Laikipia",
+        "Lamu",
+        "Machakos",
+        "Makueni",
+        "Mandera",
+        "Marsabit",
+        "Meru",
+        "Migori",
+        "Mombasa",
+        "Murang'a",
+        "Nairobi",
+        "Nakuru",
+        "Nandi",
+        "Narok",
+        "Nyamira",
+        "Nyandarua",
+        "Nyeri",
+        "Samburu",
+        "Siaya",
+        "Taita Taveta",
+        "Tana River",
+        "Tharaka-Nithi",
+        "Trans Nzoia",
+        "Turkana",
+        "Uasin Gishu",
+        "Vihiga",
+        "Wajir",
+        "West Pokot",
+        "Berea",
+        "Butha-Buthe",
+        "Leribe",
+        "Mafeteng",
+        "Maseru",
+        "Mohale's Hoek",
+        "Mokhotlong",
+        "Qacha's Nek",
+        "Quthing",
+        "Thaba-Tseka",
+        "Bomi",
+        "Bong",
+        "Gbapolu",
+        "Grand Cape Mount",
+        "Grand Bassa",
+        "Grand Gedeh",
+        "Grand Kru",
+        "Lofa",
+        "Margibi",
+        "Maryland",
+        "Montserrado",
+        "Nimba",
+        "River Cess",
+        "River Gee",
+        "Sinoe",
+        "Al Butnan",
+        "Al Jabal al Akhdar",
+        "Al Jabal al Gharbi",
+        "Al Jifarah",
+        "Al Jufrah",
+        "Al Kufrah",
+        "Al Marj",
+        "Al Marqab",
+        "Al Wahat",
+        "An Nuqat al Khams",
+        "Az Zawiyah",
+        "Benghazi",
+        "Darnah",
+        "Ghat",
+        "Misratah",
+        "Murzuq",
+        "Nalut",
+        "Sabha",
+        "Surt",
+        "Tripoli",
+        "Wadi al Hayat",
+        "Wadi ash Shati'",
+        "Antananarivo",
+        "Antsiranana",
+        "Fianarantsoa",
+        "Mahajanga",
+        "Toamasina",
+        "Toliary",
+        "Northern SLE",
+        "Central BWA",
+        "Southern ZLE",
+        "Bamako",
+        "Bandiagara",
+        "Bougouni",
+        "Dioila",
+        "Douentza",
+        "Gao",
+        "Kayes",
+        "Kidal",
+        "Kita",
+        "Koulikoro",
+        "Koutiala",
+        "Menaka",
+        "Mopti",
+        "Nara",
+        "Nioro",
+        "San",
+        "Ségou",
+        "Sikasso",
+        "Taoudenni",
+        "Timbuktu",
+        "Adrar MRT",
+        "Assaba",
+        "Brakna",
+        "Dakhlet Nouadhibou",
+        "Gorgol",
+        "Guidimaka",
+        "Hodh ech Chargui",
+        "Hodh el Gharbi",
+        "Inchiri",
+        "Nouakchott Ouest",
+        "Nouakchott Nord",
+        "Nouakchott Sud",
+        "Tagant",
+        "Tiris Zemmour",
+        "Trarza",
+        "Agalega Islands",
+        "Black River",
+        "Flacq",
+        "Grand Port",
+        "Moka",
+        "Pamplemousses",
+        "Plaines Wilhems",
+        "Port Louis",
+        "Rivière du Rempart",
+        "Rodriguez",
+        "Cargados Carajos Shoals",
+        "Savanne",
+        "Beni Mellal-Khenifra",
+        "Casablanca-Settat",
+        "Dakhla-Oued El-Dahab",
+        "Draa-Tafilalet",
+        "Fes-Meknes",
+        "Guelmim-Oued Noun",
+        "Laayoune-Sakia El Hamra",
+        "Marrakech-Safi",
+        "Oriental",
+        "Rabat-Sale-Kenitra",
+        "Souss-Massa",
+        "Tanger-Tetouan-Al Hoceima",
+        "Cabo Delgado",
+        "Gaza",
+        "Inhambane",
+        "Manica",
+        "Maputo",
+        "Maputo City",
+        "Nampula",
+        "Niassa",
+        "Sofala",
+        "Tete",
+        "Zambezia",
+        "Karas",
+        "Erongo",
+        "Hardap",
+        "Kavango East",
+        "Kavango West",
+        "Khomas",
+        "Kunene",
+        "Ohangwena",
+        "Omaheke",
+        "Omusati",
+        "Oshana",
+        "Oshikoto",
+        "Otjozondjupa",
+        "Zambezi",
+        "Agadez",
+        "Diffa",
+        "Dosso",
+        "Maradi",
+        "Niamey",
+        "Tahoua",
+        "Tillabéry",
+        "Zinder",
+        "Abia",
+        "Adamawa",
+        "Akwa Ibom",
+        "Anambra",
+        "Bauchi",
+        "Bayelsa",
+        "Benue",
+        "Borno",
+        "Cross River",
+        "Delta",
+        "Ebonyi",
+        "Edo",
+        "Ekiti",
+        "Enugu",
+        "Federal Capital Territory",
+        "Gombe",
+        "Imo",
+        "Jigawa",
+        "Kaduna",
+        "Kano",
+        "Katsina",
+        "Kebbi",
+        "Kogi",
+        "Kwara",
+        "Lagos",
+        "Nassarawa",
+        "Niger",
+        "Ogun",
+        "Ondo",
+        "Osun",
+        "Oyo",
+        "Plateau BEN",
+        "Rivers",
+        "Sokoto",
+        "Taraba",
+        "Yobe",
+        "Zamfara",
+        "Amajyaruguru",
+        "Amajyepfo",
+        "Iburasirazuba",
+        "Iburengerazuba",
+        "Umujyi wa Kigali",
+        "Agua Grande",
+        "Cantagalo",
+        "Caue",
+        "Lemba",
+        "Lobata",
+        "Me-Zochi",
+        "Pagué",
+        "Dakar",
+        "Diourbel",
+        "Fatick",
+        "Kaffrine",
+        "Kaolack",
+        "Kédougou",
+        "Kolda",
+        "Louga",
+        "Matam",
+        "Saint-Louis SEN",
+        "Sédhiou",
+        "Tambacounda",
+        "Thiès",
+        "Ziguinchor",
+        "Anse aux Pins",
+        "Anse Boileau",
+        "Anse Étoile",
+        "Anse Royale",
+        "Au Cap",
+        "Baie Lazare",
+        "Baie Sainte Anne",
+        "Beau Vallon",
+        "Bel Air",
+        "Bel Ombre",
+        "Cascade",
+        "Ile Persévérance I",
+        "Glacis",
+        "Grand' Anse Mahe",
+        "Grand'Anse Praslin",
+        "La Digue and Inner Islands",
+        "Les Mamelles",
+        "Mont Buxton",
+        "Mont Fleuri",
+        "Plaisance",
+        "Pointe La Rue",
+        "Port Glaud",
+        "Roche Caïman",
+        "Saint Louis SYC",
+        "Takamaka",
+        "Ile Persévérance II",
+        "La Digue, La Rivière Anglaise",
+        "English River",
+        "Eastern SLE",
+        "Northern SDN",
+        "Southern ZMB",
+        "Western SLE",
+        "North West ZAF",
+        "Awdal",
+        "Bakool",
+        "Banaadir",
+        "Bari",
+        "Bay",
+        "Galguduud",
+        "Gedo",
+        "Hiiraan",
+        "Jubbada Dhexe",
+        "Jubbada Hoose",
+        "Mudug",
+        "Nugaal",
+        "Sanaag",
+        "Shabeellaha Dhexe",
+        "Shabeellaha Hoose",
+        "Sool",
+        "Togdheer",
+        "Woqooyi Galbeed",
+        "Eastern Cape",
+        "Free State",
+        "Gauteng",
+        "KwaZulu-Natal",
+        "Limpopo",
+        "Mpumalanga",
+        "North West SLE",
+        "Northern Cape",
+        "Western Cape",
+        "Central Equatoria",
+        "Eastern Equatoria",
+        "Jonglei",
+        "Lakes",
+        "North Bahr-al-Ghazal",
+        "Unity",
+        "Upper Nile",
+        "Warap",
+        "West Bahr-al-Ghazal",
+        "West Equatoria",
+        "Greater Pibor",
+        "Ruweng",
+        "Abyei Area",
+        "Gedaref",
+        "Gezira",
+        "Blue Nile",
+        "Central Darfur",
+        "East Darfur",
+        "Kassala",
+        "Khartoum",
+        "North Darfur",
+        "North Kurdufan",
+        "Northern ZMB",
+        "Red Sea",
+        "River Nile",
+        "Sennar",
+        "South Darfur",
+        "South Kurdufan",
+        "West Darfur",
+        "West Kurdufan",
+        "White Nile",
+        "Arusha",
+        "Dar es Salaam",
+        "Dodoma",
+        "Geita",
+        "Iringa",
+        "Kagera",
+        "Katavi",
+        "Kigoma",
+        "Kilimanjaro",
+        "Lindi",
+        "Manyara",
+        "Mara",
+        "Mbeya",
+        "Morogoro",
+        "Mtwara",
+        "Mwanza",
+        "Njombe",
+        "Pemba North",
+        "Pemba South",
+        "Pwani",
+        "Rukwa",
+        "Ruvuma",
+        "Shinyanga",
+        "Simiyu",
+        "Singida",
+        "Tabora",
+        "Tanga",
+        "Zanzibar North",
+        "Zanzibar South and Central",
+        "Zanzibar West",
+        "Songwe",
+        "Centrale",
+        "Kara",
+        "Maritime",
+        "Plateaux COG",
+        "Savanes TGO",
+        "Ariana",
+        "Béja",
+        "Ben Arous (Tunis Sud)",
+        "Bizerte",
+        "Gabès",
+        "Gafsa",
+        "Jendouba",
+        "Kairouan",
+        "Kassérine",
+        "Kebili",
+        "Le Kef",
+        "Mahdia",
+        "Manubah",
+        "Médenine",
+        "Monastir",
+        "Nabeul",
+        "Sfax",
+        "Sidi Bou Zid",
+        "Siliana",
+        "Sousse",
+        "Tataouine",
+        "Tozeur",
+        "Tunis",
+        "Zaghouan",
+        "Aousserd",
+        "Dakhla",
+        "Laayoune",
+        "Smara",
+        "Central ZMB",
+        "Copperbelt",
+        "Eastern ZMB",
+        "Luapula",
+        "Lusaka",
+        "Muchinga",
+        "Northern MWI",
+        "Northern UGA",
+        "Eastern UGA",
+        "Central UGA",
+        "North-Western",
+        "Southern MWI",
+        "Western ZMB",
+        "Western UGA",
+        "Bulawayo",
+        "Harare",
+        "Manicaland",
+        "Mashonaland Central",
+        "Mashonaland East",
+        "Mashonaland West",
+        "Masvingo",
+        "Matabeleland North",
+        "Matabeleland South",
+        "Midlands",
+        "Not collected",
+        "Missing",
+        "Not Provided",
+        "Not applicable",
+        "Restricted access"
+      ]
+    },
+    "geo_loc_name_city": {
+      "name": "City",
+      "x-hint": "Enter a text value.",
+      "description": "The city of origin of the sample.",
+      "type": "string"
+    },
+    "location_of_exposure_geo_loc_name_country": {
+      "name": "Exposure Country",
+      "x-hint": "Select a country from the template Country list.",
+      "description": "The country where the host was likely exposed to the causative agent of the illness (relevant for travel-associated infections such as ETEC).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Afghanistan",
+            "Albania",
+            "Algeria",
+            "American Samoa",
+            "Andorra",
+            "Angola",
+            "Anguilla",
+            "Antarctica",
+            "Antigua and Barbuda",
+            "Argentina",
+            "Armenia",
+            "Aruba",
+            "Ashmore and Cartier Islands",
+            "Australia",
+            "Austria",
+            "Azerbaijan",
+            "Bahamas",
+            "Bahrain",
+            "Burkina Faso",
+            "Burundi",
+            "Cambodia",
+            "Cameroon",
+            "Canada",
+            "Cape Verde",
+            "Cayman Islands",
+            "Central African Republic",
+            "Chad",
+            "Chile",
+            "China",
+            "Christmas Island",
+            "Clipperton Island",
+            "Cocos Islands",
+            "Colombia",
+            "Comoros",
+            "Cook Islands",
+            "Coral Sea Islands",
+            "Costa Rica",
+            "Cote d'Ivoire",
+            "Croatia",
+            "Cuba",
+            "Curacao",
+            "Cyprus",
+            "Czech Republic",
+            "Democratic Republic of the Congo",
+            "Denmark",
+            "Djibouti",
+            "Dominica",
+            "Dominican Republic",
+            "Ecuador",
+            "Egypt",
+            "El Salvador",
+            "Equatorial Guinea",
+            "Eritrea",
+            "Estonia",
+            "Eswatini",
+            "Ethiopia",
+            "Europa Island",
+            "Falkland Islands (Islas Malvinas)",
+            "Faroe Islands",
+            "Fiji",
+            "Finland",
+            "France",
+            "French Guiana",
+            "French Polynesia",
+            "French Southern and Antarctic Lands",
+            "Gabon",
+            "Gambia",
+            "Gaza Strip",
+            "Georgia",
+            "Germany",
+            "Ghana",
+            "Gibraltar",
+            "Glorioso Islands",
+            "Greece",
+            "Greenland",
+            "Grenada",
+            "Guadeloupe",
+            "Guam",
+            "Guatemala",
+            "Guernsey",
+            "Guinea",
+            "Guinea-Bissau",
+            "Guyana",
+            "Haiti",
+            "Heard Island and McDonald Islands",
+            "Honduras",
+            "Hong Kong",
+            "Howland Island",
+            "Hungary",
+            "Iceland",
+            "India",
+            "Indonesia",
+            "Iran",
+            "Iraq",
+            "Ireland",
+            "Isle of Man",
+            "Israel",
+            "Italy",
+            "Jamaica",
+            "Jan Mayen",
+            "Japan",
+            "Jarvis Island",
+            "Jersey",
+            "Johnston Atoll",
+            "Jordan",
+            "Juan de Nova Island",
+            "Kazakhstan",
+            "Kenya",
+            "Kerguelen Archipelago",
+            "Kingman Reef",
+            "Kiribati",
+            "Kosovo",
+            "Kuwait",
+            "Kyrgyzstan",
+            "Laos",
+            "Latvia",
+            "Lebanon",
+            "Lesotho",
+            "Liberia",
+            "Libya",
+            "Liechtenstein",
+            "Line Islands",
+            "Lithuania",
+            "Luxembourg",
+            "Macau",
+            "Madagascar",
+            "Malawi",
+            "Malaysia",
+            "Maldives",
+            "Mali",
+            "Malta",
+            "Marshall Islands",
+            "Martinique",
+            "Mauritania",
+            "Mauritius",
+            "Mayotte",
+            "Mexico",
+            "Micronesia",
+            "Midway Islands",
+            "Moldova",
+            "Monaco",
+            "Mongolia",
+            "Montenegro",
+            "Montserrat",
+            "Morocco",
+            "Mozambique",
+            "Myanmar",
+            "Namibia",
+            "Nauru",
+            "Navassa Island",
+            "Nepal",
+            "Netherlands",
+            "New Caledonia",
+            "New Zealand",
+            "Nicaragua",
+            "Niger",
+            "Nigeria",
+            "Niue",
+            "Norfolk Island",
+            "North Korea",
+            "North Macedonia",
+            "North Sea",
+            "Northern Mariana Islands",
+            "Norway",
+            "Oman",
+            "Pakistan",
+            "Palau",
+            "Panama",
+            "Papua New Guinea",
+            "Paracel Islands",
+            "Paraguay",
+            "Peru",
+            "Philippines",
+            "Pitcairn Islands",
+            "Poland",
+            "Portugal",
+            "Puerto Rico",
+            "Qatar",
+            "Republic of the Congo",
+            "Reunion",
+            "Romania",
+            "Ross Sea",
+            "Russia",
+            "Rwanda",
+            "Saint Helena",
+            "Saint Kitts and Nevis",
+            "Saint Lucia",
+            "Saint Pierre and Miquelon",
+            "Saint Martin",
+            "Saint Vincent and the Grenadines",
+            "Samoa",
+            "San Marino",
+            "Sao Tome and Principe",
+            "Saudi Arabia",
+            "Senegal",
+            "Serbia",
+            "Seychelles",
+            "Sierra Leone",
+            "Singapore",
+            "Sint Maarten",
+            "Slovakia",
+            "Slovenia",
+            "Solomon Islands",
+            "Somalia",
+            "South Africa",
+            "South Georgia and the South Sandwich Islands",
+            "South Korea",
+            "South Sudan",
+            "Spain",
+            "Spratly Islands",
+            "Sri Lanka",
+            "State of Palestine",
+            "Sudan",
+            "Suriname",
+            "Svalbard",
+            "Swaziland",
+            "Sweden",
+            "Switzerland",
+            "Syria",
+            "Taiwan",
+            "Tajikistan",
+            "Tanzania",
+            "Thailand",
+            "Timor-Leste",
+            "Togo",
+            "Tokelau",
+            "Tonga",
+            "Trinidad and Tobago",
+            "Tromelin Island",
+            "Tunisia",
+            "Turkey",
+            "Turkmenistan",
+            "Turks and Caicos Islands",
+            "Tuvalu",
+            "United States of America",
+            "Uganda",
+            "Ukraine",
+            "United Arab Emirates",
+            "United Kingdom",
+            "Uruguay",
+            "Uzbekistan",
+            "Vanuatu",
+            "Venezuela",
+            "Viet Nam",
+            "Virgin Islands",
+            "Wake Island",
+            "Wallis and Futuna",
+            "West Bank",
+            "Western Sahara",
+            "Yemen",
+            "Zambia",
+            "Zimbabwe",
+            "Missing",
+            "Not Applicable",
+            "Not Collected",
+            "Not Performed",
+            "Not Provided",
+            "Restricted Access",
+            "Unknown"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "travel_history": {
+      "name": "Travel History",
+      "x-hint": "Enter a text value.",
+      "description": "Travel history in last six months.",
+      "type": "string"
+    },
+    "host_scientific_name": {
+      "name": "Scientific Name",
+      "x-hint": "Select a value from the template list.",
+      "description": "The taxonomic, or scientific name of the host.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Homo Sapiens",
+            "Bos Taurus",
+            "Sus Scrofa",
+            "Gallus Gallus",
+            "Meleagris Gallopavo",
+            "Anas Platyrhynchos",
+            "Ovis Aries",
+            "Capra Hircus",
+            "Equus Caballus",
+            "Canis Lupus Familiaris",
+            "Felis Catus",
+            "Chiroptera",
+            "Cercopithecidae",
+            "Hominoidea",
+            "Other",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_host_scientific_name": {
+      "name": "Other Scientific Name",
+      "x-hint": "Enter a text value.",
+      "description": "The taxonomic, or scientific name of the host, if not in the template list.",
+      "type": "string"
+    },
+    "host_age": {
+      "name": "Age",
+      "x-hint": "Numeric values only.",
+      "description": "Age of host at the time of sampling.",
+      "oneOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "host_age_unit": {
+      "name": "Age Unit",
+      "x-hint": "Select a value from the template list.",
+      "description": "The units used to measure the host's age.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Day",
+            "Month",
+            "Year",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "host_age_bin": {
+      "name": "Age Bin",
+      "x-hint": "Select a value from the template list.",
+      "description": "The age category of the host at the time of sampling.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "0 - 9",
+            "10 - 19",
+            "20 - 29",
+            "30 - 39",
+            "40 - 49",
+            "50 - 59",
+            "60 - 69",
+            "70 - 79",
+            "80 - 89",
+            "90 - 99",
+            "100+",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "host_sex": {
+      "name": "Sex",
+      "x-hint": "Select a value from the template list.",
+      "description": "A subject sex is the phenotypic sex of given subject (human or animal) related to a given investigation, study, and/or specimen.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Female",
+            "Male",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "host_health_state": {
+      "name": "Health State",
+      "x-hint": "Select a value from the template list.",
+      "description": "Describes the health status of the host at the time of sample collection.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Asymptomatic",
+            "Deceased",
+            "Healthy",
+            "Recovered",
+            "Symptomatic",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "infection_acquisition": {
+      "name": "Infection Acquisition",
+      "x-hint": "Select a value from the template list.",
+      "description": "Where the infection was acquired.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Community-Acquired Infection",
+            "Hospital-Acquired Infection",
+            "Healthcare-Associated Infection",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "finding_by_cause": {
+      "name": "Cause Finding",
+      "x-hint": "Select a value from the template list.",
+      "description": "Whether the isolate represents colonization/carriage or infection.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Colonization",
+            "Infection",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "host_disease": {
+      "name": "Disease",
+      "x-hint": "Select a value from the template list.",
+      "description": "The name of the disease experienced by the host.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Diarrhea",
+            "Bloody Diarrhea",
+            "Travelers' Diarrhea",
+            "Hemolytic Uremic Syndrome",
+            "Gastroenteritis",
+            "Urinary Tract Infection",
+            "Cystitis",
+            "Pyelonephritis",
+            "Bacteremia",
+            "Sepsis",
+            "Urosepsis",
+            "Neonatal Sepsis",
+            "Neonatal Meningitis",
+            "Meningitis",
+            "Pneumonia",
+            "Intra-Abdominal Infection",
+            "Wound Infection",
+            "Soft Tissue Infections",
+            "Catheter-Related Infections",
+            "Mastitis",
+            "Colibacillosis",
+            "Post-Weaning Diarrhea",
+            "Edema Disease",
+            "Other",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_host_disease": {
+      "name": "Other Disease",
+      "x-hint": "Enter a text value.",
+      "description": "The name of the disease experienced by the host, if not in the template list.",
+      "type": "string"
+    },
+    "host_disease_outcome": {
+      "name": "Disease Outcome",
+      "x-hint": "Select a value from the template list.",
+      "description": "Disease outcome in the host.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Deceased",
+            "Deteriorating",
+            "Recovered",
+            "Referred",
+            "Lost to Follow-Up",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "symptom_onset_date": {
+      "name": "Symptom Begin",
+      "x-hint": "Only use YYYY-MM-DD format (e.g. 2025-10-29).",
+      "description": "The date on which the symptoms began or were first noted.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "prior_antimicrobial_treatment": {
+      "name": "Prior Antimicrobial",
+      "x-hint": "Enter a text value.",
+      "description": "Antimicrobial agent(s) the host received before the sample was collected.",
+      "type": "string"
+    },
+    "sequenced_by": {
+      "name": "Sequenced By",
+      "x-hint": "Enter a text value.",
+      "description": "The name of the agency that generated the sequence.",
+      "type": "string"
+    },
+    "purpose_of_sequencing": {
+      "name": "Sequencing Purpose",
+      "x-hint": "Select a value from the template list.",
+      "description": "The reason that the sample was sequenced.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Cluster/Outbreak Investigation",
+            "Diagnostic Testing",
+            "Environmental Testing",
+            "Research",
+            "Clinical Trial",
+            "Field Experiment",
+            "Survey Study",
+            "Surveillance",
+            "Baseline Surveillance Strategy",
+            "Antimicrobial Resistance Surveillance",
+            "Retrospective Sequencing",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "sequencing_date": {
+      "name": "Sequencing Date",
+      "x-hint": "Only use YYYY-MM-DD format (e.g. 2025-10-29).",
+      "description": "The date the sample was sequenced.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sequencing_assay_type": {
+      "name": "Sequencing Assay Type",
+      "x-hint": "Select a value from the template list.",
+      "description": "The overarching sequencing methodology that was used to determine the sequence of a biomaterial.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Whole Genome Sequencing Assay",
+            "Whole Metagenome Sequencing Assay",
+            "Amplicon Sequencing Assay",
+            "16S Ribosomal Gene Sequencing Assay",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "sequencing_instrument": {
+      "name": "Sequencing Instrument",
+      "x-hint": "Select a value from the template list.",
+      "description": "The model of the sequencing instrument used.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Illumina Genome Analyzer",
+            "Illumina Genome Analyzer II",
+            "Illumina Genome Analyzer IIx",
+            "Illumina HiScanSQ",
+            "Illumina HiSeq",
+            "Illumina HiSeq X",
+            "Illumina HiSeq X Five",
+            "Illumina HiSeq X Ten",
+            "Illumina HiSeq 1000",
+            "Illumina HiSeq 1500",
+            "Illumina HiSeq 2000",
+            "Illumina HiSeq 2500",
+            "Illumina HiSeq 3000",
+            "Illumina HiSeq 4000",
+            "Illumina iSeq",
+            "Illumina iSeq 100",
+            "Illumina NovaSeq",
+            "Illumina NovaSeq 6000",
+            "Illumina MiniSeq",
+            "Illumina MiSeq",
+            "Illumina NextSeq",
+            "Illumina NextSeq 500",
+            "Illumina NextSeq 550",
+            "Illumina NextSeq 1000",
+            "Illumina NextSeq 2000",
+            "Pacific Biosciences Sequencing Instrument",
+            "PacBio RS",
+            "PacBio RS II",
+            "PacBio Sequel",
+            "PacBio Sequel II",
+            "Ion Torrent sequencing instrument",
+            "Ion Torrent PGM",
+            "Ion Torrent Proton",
+            "Ion Torrent S5 XL",
+            "Ion Torrent S5",
+            "Oxford Nanopore Sequencing Instrument",
+            "Oxford Nanopore Flongle",
+            "Oxford Nanopore GridION",
+            "Oxford Nanopore MinION",
+            "Oxford Nanopore PromethION",
+            "BGI Genomics Sequencing Instrument",
+            "BGI SEQ-500",
+            "MGI Sequencing Instrument",
+            "MGI DNBSEQ-T7",
+            "MGI DNBSEQ-G400",
+            "MGI DNBSEQ-G400RS FAST",
+            "MGI DNBSEQ-G50",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_sequencing_instrument": {
+      "name": "Other Sequencing Instrument",
+      "x-hint": "Enter a text value.",
+      "description": "The model of the sequencing instrument used, if not in the template list.",
+      "type": "string"
+    },
+    "assembly_method": {
+      "name": "Assembly Method",
+      "x-hint": "Select a value from the template list.",
+      "description": "The approach used to assemble the genome.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "De-Novo Assembly",
+            "Hybrid Assembly (Short + Long Read)",
+            "Mapping (Reference Based)",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "reference_genome_accession": {
+      "name": "Reference Accession",
+      "x-hint": "Enter a text value.",
+      "description": "A persistent, unique identifier of a genome database entry (e.g. NC_000913.3 for E. coli K-12 MG1655).",
+      "type": "string"
+    },
+    "sequence_assembly_software_name": {
+      "name": "Assembly Software",
+      "x-hint": "Enter a text value.",
+      "description": "The name of the software used to assemble the sequence (e.g. SPAdes, Shovill, Unicycler).",
+      "type": "string"
+    },
+    "sequence_assembly_software_version": {
+      "name": "Software Version",
+      "x-hint": "Enter a text value.",
+      "description": "The version of the software used to assemble the sequence.",
+      "type": "string"
+    },
+    "bioinformatics_protocol": {
+      "name": "Bioinformatics Protocol",
+      "x-hint": "Enter a text value.",
+      "description": "The name and version number of the bioinformatics protocol or pipeline used (e.g. Bactopia, EnteroBase, nf-core/bacass).",
+      "type": "string"
+    },
+    "depth_of_coverage": {
+      "name": "Coverage Depth",
+      "x-hint": "Enter a text value.",
+      "description": "The average number of sequencing reads representing a given nucleotide in the reconstructed sequence.",
+      "type": "string"
+    },
+    "assembly_genome_size": {
+      "name": "Genome Size",
+      "x-hint": "Enter a text value.",
+      "description": "The total length of the assembly in base pairs (E. coli is typically 4.5–5.9 Mb).",
+      "type": "string"
+    },
+    "n50": {
+      "name": "N50 Value",
+      "x-hint": "Enter a text value.",
+      "description": "The length of the shortest contig such that contigs of this length or longer cover at least 50% of the assembly.",
+      "type": "string"
+    },
+    "number_of_contigs": {
+      "name": "Contig Count",
+      "x-hint": "Numeric values only.",
+      "description": "A contig count is the count of contigs that belong to a sequence assembly.",
+      "oneOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "%_gc": {
+      "name": "GC Content",
+      "x-hint": "Enter a text value.",
+      "description": "The percentage of guanine and cytosine bases in the assembly (E. coli is typically ~50.5–51%).",
+      "type": "string"
+    },
+    "organism": {
+      "name": "Organism",
+      "x-hint": "Select a value from the template list.",
+      "description": "Taxonomic name of the organism, as confirmed by sequencing.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Escherichia coli",
+            "Escherichia albertii",
+            "Escherichia fergusonii",
+            "Escherichia marmotae",
+            "Escherichia ruysiae",
+            "Other",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_organism": {
+      "name": "Other Organism",
+      "x-hint": "Enter a text value.",
+      "description": "Taxonomic name of the organism, if not in the template list.",
+      "type": "string"
+    },
+    "pathotype": {
+      "name": "Pathotype",
+      "x-hint": "Select one or more value from the template list.",
+      "x-split-regex": ",\\s*",
+      "description": "The E. coli pathotype, based on the combination of virulence genes detected. Hybrid strains (e.g. STEC/EAEC O104:H4) may have more than one.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "Shiga Toxin-Producing E. coli (STEC)",
+              "Enterohemorrhagic E. coli (EHEC)",
+              "Enteropathogenic E. coli (EPEC) - Typical",
+              "Enteropathogenic E. coli (EPEC) - Atypical",
+              "Enterotoxigenic E. coli (ETEC)",
+              "Enteroinvasive E. coli (EIEC)",
+              "Enteroaggregative E. coli (EAEC)",
+              "Diffusely Adherent E. coli (DAEC)",
+              "Adherent-Invasive E. coli (AIEC)",
+              "Extraintestinal Pathogenic E. coli (ExPEC)",
+              "Uropathogenic E. coli (UPEC)",
+              "Neonatal Meningitis E. coli (NMEC)",
+              "Sepsis-Associated E. coli (SEPEC)",
+              "Avian Pathogenic E. coli (APEC)",
+              "Commensal/Non-Pathogenic",
+              "Other",
+              "Missing",
+              "Not Collected",
+              "Not Provided",
+              "Not Applicable",
+              "Restricted Access",
+              "Not Performed"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_pathotype": {
+      "name": "Other Pathotype",
+      "x-hint": "Enter a text value.",
+      "description": "The E. coli pathotype, if not in the template list.",
+      "type": "string"
+    },
+    "phylogroup": {
+      "name": "Phylogroup",
+      "x-hint": "Select a value from the template list.",
+      "description": "The Clermont phylogroup of the isolate (e.g. as assigned by ClermonTyping or EzClermont).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "A",
+            "B1",
+            "B2",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "Escherichia Clade I",
+            "Escherichia Clade II",
+            "Escherichia Clade III",
+            "Escherichia Clade IV",
+            "Escherichia Clade V",
+            "Unknown",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "O_type": {
+      "name": "O Type",
+      "x-hint": "Enter a text value.",
+      "description": "The O (somatic) antigen type, e.g. O157, O104, O25b. Use 'ONT' for non-typeable.",
+      "type": "string"
+    },
+    "H_type": {
+      "name": "H Type",
+      "x-hint": "Enter a text value.",
+      "description": "The H (flagellar) antigen type, e.g. H7, H4. Use 'H-' or 'NM' for non-motile.",
+      "type": "string"
+    },
+    "serotype": {
+      "name": "Serotype",
+      "x-hint": "Enter a text value.",
+      "description": "The combined O:H serotype, e.g. O157:H7, O104:H4, O25b:H4.",
+      "type": "string"
+    },
+    "serotyping_method": {
+      "name": "Serotyping Method",
+      "x-hint": "Select a value from the template list.",
+      "description": "The method used to determine the serotype.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "In Silico (ECTyper)",
+            "In Silico (SerotypeFinder)",
+            "In Silico (Other)",
+            "Slide/Tube Agglutination",
+            "PCR",
+            "Other",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "fimH_type": {
+      "name": "fimH Type",
+      "x-hint": "Enter a text value.",
+      "description": "The fimH allele type, e.g. fimH30, fimH41 (used to define sub-lineages such as ST131-H30Rx).",
+      "type": "string"
+    },
+    "sequence_typing_method": {
+      "name": "Typing Method",
+      "x-hint": "Select a value from the template list.",
+      "description": "The scheme used to assign the sequence type.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "MLST (Achtman 7-Gene)",
+            "MLST (Pasteur 8-Gene)",
+            "cgMLST (EnteroBase)",
+            "cgMLST (Ridom/SeqSphere)",
+            "wgMLST",
+            "Other",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "sequence_type": {
+      "name": "Sequence Type",
+      "x-hint": "Enter a text value.",
+      "description": "The sequence type under the typing method above, e.g. ST131, ST410, ST11.",
+      "type": "string"
+    },
+    "clonal_complex": {
+      "name": "Clonal Complex",
+      "x-hint": "Enter a text value.",
+      "description": "The clonal complex the sequence type belongs to, e.g. CC131, CC10.",
+      "type": "string"
+    },
+    "hierarchical_cgmlst_cluster": {
+      "name": "HierCC Cluster",
+      "x-hint": "Enter a text value.",
+      "description": "The EnteroBase hierarchical cgMLST cluster (e.g. HC5, HC10, HC20 values) used for outbreak cluster detection.",
+      "type": "string"
+    },
+    "lineage_name": {
+      "name": "Lineage Name",
+      "x-hint": "Enter a text value.",
+      "description": "The name of a recognised lineage or sub-lineage, e.g. ST131 clade C2, O157:H7 clade 8.",
+      "type": "string"
+    },
+    "stx_subtype": {
+      "name": "stx Subtype",
+      "x-hint": "Select one or more value from the template list.",
+      "x-split-regex": ",\\s*",
+      "description": "The Shiga toxin gene subtype(s) detected. Relevant to STEC/EHEC risk assessment (stx2a is most strongly linked to HUS).",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "stx1a",
+              "stx1c",
+              "stx1d",
+              "stx1e",
+              "stx2a",
+              "stx2b",
+              "stx2c",
+              "stx2d",
+              "stx2e",
+              "stx2f",
+              "stx2g",
+              "stx2h",
+              "stx2i",
+              "stx2j",
+              "stx2k",
+              "stx2l",
+              "stx2m",
+              "stx2n",
+              "stx2o",
+              "Not Detected",
+              "Other",
+              "Missing",
+              "Not Collected",
+              "Not Provided",
+              "Not Applicable",
+              "Restricted Access",
+              "Not Performed"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "resistance_genes": {
+      "name": "Resistance Gene",
+      "x-hint": "Select one or more value from the template list.",
+      "x-split-regex": ",\\s*",
+      "description": "Acquired genes detected in the organism that confer resistance to one or more antimicrobial agents (e.g. as reported by AMRFinderPlus, ResFinder or CARD/RGI). Chromosomal point mutations are recorded separately in Resistance Mutation.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "blaTEM-1",
+              "blaTEM-52",
+              "blaSHV-12",
+              "blaOXA-1",
+              "blaCTX-M-1",
+              "blaCTX-M-3",
+              "blaCTX-M-9",
+              "blaCTX-M-14",
+              "blaCTX-M-15",
+              "blaCTX-M-27",
+              "blaCTX-M-55",
+              "blaCTX-M-65",
+              "blaCMY-2",
+              "blaDHA-1",
+              "blaACC-1",
+              "blaKPC-2",
+              "blaKPC-3",
+              "blaNDM-1",
+              "blaNDM-5",
+              "blaNDM-7",
+              "blaVIM-1",
+              "blaIMP",
+              "blaOXA-48",
+              "blaOXA-181",
+              "blaOXA-232",
+              "blaOXA-244",
+              "aac(3)-IIa",
+              "aac(3)-IId",
+              "aac(3)-IVa",
+              "aac(3)-VIa",
+              "aac(6')-Ib",
+              "aac(6')-Ib-cr",
+              "aadA1",
+              "aadA2",
+              "aadA5",
+              "ant(2'')-Ia",
+              "aph(3')-Ia",
+              "aph(3'')-Ib",
+              "aph(6)-Id",
+              "aph(4)-Ia",
+              "armA",
+              "rmtB",
+              "rmtC",
+              "qnrA1",
+              "qnrB1",
+              "qnrB19",
+              "qnrS1",
+              "qepA",
+              "oqxA",
+              "oqxB",
+              "sul1",
+              "sul2",
+              "sul3",
+              "dfrA1",
+              "dfrA5",
+              "dfrA7",
+              "dfrA12",
+              "dfrA14",
+              "dfrA17",
+              "dfrA27",
+              "tet(A)",
+              "tet(B)",
+              "tet(M)",
+              "tet(X4)",
+              "catA1",
+              "catB3",
+              "cmlA1",
+              "floR",
+              "mph(A)",
+              "erm(B)",
+              "ere(A)",
+              "fosA3",
+              "fosA4",
+              "arr-3",
+              "mcr-1",
+              "mcr-2",
+              "mcr-3",
+              "mcr-4",
+              "mcr-5",
+              "mcr-8",
+              "mcr-9",
+              "mcr-10",
+              "Other",
+              "Missing",
+              "Not Collected",
+              "Not Provided",
+              "Not Applicable",
+              "Restricted Access",
+              "Not Performed"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_resistance_genes": {
+      "name": "Other Resistance Gene",
+      "x-hint": "Enter a text value.",
+      "description": "Resistance genes detected that are not in the template list.",
+      "type": "string"
+    },
+    "resistance_mutations": {
+      "name": "Resistance Mutation",
+      "x-hint": "Select one or more value from the template list.",
+      "x-split-regex": ",\\s*",
+      "description": "Chromosomal point mutations associated with antimicrobial resistance.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "gyrA S83L",
+              "gyrA S83A",
+              "gyrA D87N",
+              "gyrA D87Y",
+              "gyrA D87G",
+              "parC S80I",
+              "parC S80R",
+              "parC E84V",
+              "parC E84G",
+              "parE S458A",
+              "parE L416F",
+              "ampC Promoter Mutation",
+              "ompF Loss/Disruption",
+              "ompC Loss/Disruption",
+              "pmrB Mutation",
+              "mgrB Disruption",
+              "uhpT Mutation",
+              "glpT Mutation",
+              "nfsA Mutation",
+              "nfsB Mutation",
+              "marR Mutation",
+              "acrR Mutation",
+              "Other",
+              "Missing",
+              "Not Collected",
+              "Not Provided",
+              "Not Applicable",
+              "Restricted Access",
+              "Not Performed"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_resistance_mutations": {
+      "name": "Other Resistance Mutation",
+      "x-hint": "Enter a text value.",
+      "description": "Resistance mutations detected that are not in the template list.",
+      "type": "string"
+    },
+    "virulence_factor_genes": {
+      "name": "Virulence Gene",
+      "x-hint": "Select one or more value from the template list.",
+      "x-split-regex": ",\\s*",
+      "description": "Genes encoding products that help the bacterium colonize or damage the host. These underpin pathotype assignment (e.g. stx + eae for EHEC, elt/est for ETEC, aggR for EAEC, ipaH for EIEC).",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "stx1",
+              "stx2",
+              "eae",
+              "tir",
+              "espA",
+              "espB",
+              "bfpA",
+              "perA",
+              "ehxA",
+              "saa",
+              "subA",
+              "nleB",
+              "efa1",
+              "eltA",
+              "eltB",
+              "estA (STh)",
+              "estA (STp)",
+              "cfaB",
+              "csfA",
+              "aggR",
+              "aatA",
+              "aaiC",
+              "aap",
+              "aggA",
+              "pic",
+              "sat",
+              "sepA",
+              "astA",
+              "ipaH",
+              "invE",
+              "virF",
+              "icsA",
+              "afaC",
+              "daaE",
+              "draA",
+              "fimH",
+              "papC",
+              "papGII",
+              "papGIII",
+              "sfaS",
+              "focG",
+              "yfcV",
+              "iha",
+              "chuA",
+              "fyuA",
+              "irp2",
+              "iutA",
+              "iucD",
+              "iroN",
+              "sitA",
+              "ireA",
+              "kpsMII",
+              "kpsMIII",
+              "neuC",
+              "ibeA",
+              "traT",
+              "ompT",
+              "iss",
+              "cvaC",
+              "hlyA",
+              "hlyF",
+              "cnf1",
+              "vat",
+              "usp",
+              "malX",
+              "clbB",
+              "cdtB",
+              "lpfA",
+              "terC",
+              "Other",
+              "Missing",
+              "Not Collected",
+              "Not Provided",
+              "Not Applicable",
+              "Restricted Access",
+              "Not Performed"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_virulence_factor_genes": {
+      "name": "Other Virulence Gene",
+      "x-hint": "Enter a text value.",
+      "description": "Virulence genes detected that are not in the template list.",
+      "type": "string"
+    },
+    "antimicrobial_resistant_plasmid_type": {
+      "name": "Resistant Plasmid",
+      "x-hint": "Select one or more value from the template list.",
+      "x-split-regex": ",\\s*",
+      "description": "Plasmid replicon types detected (e.g. as reported by PlasmidFinder or MOB-suite).",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "IncFIA",
+              "IncFIB(AP001918)",
+              "IncFIB(K)",
+              "IncFIC(FII)",
+              "IncFII",
+              "IncFII(pRSB107)",
+              "IncFII(pHN7A8)",
+              "IncI1-I(Alpha)",
+              "IncI2",
+              "IncB/O/K/Z",
+              "IncN",
+              "IncX1",
+              "IncX3",
+              "IncX4",
+              "IncHI1A",
+              "IncHI1B",
+              "IncHI2",
+              "IncHI2A",
+              "IncL/M",
+              "IncL",
+              "IncA/C2",
+              "IncC",
+              "IncY",
+              "IncP1",
+              "IncQ1",
+              "IncR",
+              "p0111",
+              "Col156",
+              "Col(BS512)",
+              "Col(MG828)",
+              "Col440I",
+              "Col440II",
+              "Col8282",
+              "ColRNAI",
+              "ColpVC",
+              "Other",
+              "Missing",
+              "Not Collected",
+              "Not Provided",
+              "Not Applicable",
+              "Restricted Access",
+              "Not Performed"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "other_antimicrobial_resistant_plasmid_type": {
+      "name": "Other Resistant Plasmid",
+      "x-hint": "Enter a text value.",
+      "description": "Plasmid replicon types detected that are not in the template list.",
+      "type": "string"
+    },
+    "ast_method": {
+      "name": "AST Method",
+      "x-hint": "Select a value from the template list.",
+      "description": "The laboratory method used for antimicrobial susceptibility testing.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Broth Microdilution",
+            "Disk Diffusion",
+            "Agar Dilution",
+            "Gradient Diffusion (E-Test)",
+            "Automated System (VITEK 2)",
+            "Automated System (BD Phoenix)",
+            "Automated System (MicroScan)",
+            "Other",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ast_breakpoint_standard": {
+      "name": "Breakpoint Standard",
+      "x-hint": "Select a value from the template list.",
+      "description": "The interpretive standard used to categorise AST results.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "CLSI",
+            "EUCAST",
+            "Other",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ast_breakpoint_version": {
+      "name": "Breakpoint Version",
+      "x-hint": "Enter a text value.",
+      "description": "The version or year of the breakpoint standard used, e.g. CLSI M100 Ed34, EUCAST v14.0.",
+      "type": "string"
+    },
+    "ampicillin_resistance_phenotype": {
+      "name": "Ampicillin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for ampicillin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "amoxicillin-clavulanic_acid_resistance_phenotype": {
+      "name": "Amoxicillin-Clavulanic Acid Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for amoxicillin-clavulanic acid, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "piperacillin-tazobactam_resistance_phenotype": {
+      "name": "Piperacillin-Tazobactam Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for piperacillin-tazobactam, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "cefuroxime_resistance_phenotype": {
+      "name": "Cefuroxime Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for cefuroxime, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "cefoxitin_resistance_phenotype": {
+      "name": "Cefoxitin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for cefoxitin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "cefotaxime_resistance_phenotype": {
+      "name": "Cefotaxime Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for cefotaxime, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ceftriaxone_resistance_phenotype": {
+      "name": "Ceftriaxone Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for ceftriaxone, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ceftazidime_resistance_phenotype": {
+      "name": "Ceftazidime Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for ceftazidime, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "cefepime_resistance_phenotype": {
+      "name": "Cefepime Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for cefepime, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ceftazidime-avibactam_resistance_phenotype": {
+      "name": "Ceftazidime-Avibactam Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for ceftazidime-avibactam, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ceftolozane-tazobactam_resistance_phenotype": {
+      "name": "Ceftolozane-Tazobactam Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for ceftolozane-tazobactam, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "aztreonam_resistance_phenotype": {
+      "name": "Aztreonam Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for aztreonam, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ertapenem_resistance_phenotype": {
+      "name": "Ertapenem Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for ertapenem, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "imipenem_resistance_phenotype": {
+      "name": "Imipenem Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for imipenem, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "meropenem_resistance_phenotype": {
+      "name": "Meropenem Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for meropenem, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "amikacin_resistance_phenotype": {
+      "name": "Amikacin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for amikacin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "gentamicin_resistance_phenotype": {
+      "name": "Gentamicin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for gentamicin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "tobramycin_resistance_phenotype": {
+      "name": "Tobramycin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for tobramycin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "nalidixic_acid_resistance_phenotype": {
+      "name": "Nalidixic Acid Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for nalidixic acid, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "ciprofloxacin_resistance_phenotype": {
+      "name": "Ciprofloxacin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for ciprofloxacin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "levofloxacin_resistance_phenotype": {
+      "name": "Levofloxacin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for levofloxacin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "trimethoprim-sulfamethoxazole_resistance_phenotype": {
+      "name": "Trimethoprim-Sulfamethoxazole Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for trimethoprim-sulfamethoxazole, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "nitrofurantoin_resistance_phenotype": {
+      "name": "Nitrofurantoin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for nitrofurantoin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "fosfomycin_resistance_phenotype": {
+      "name": "Fosfomycin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for fosfomycin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "colistin_resistance_phenotype": {
+      "name": "Colistin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for colistin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "tetracycline_resistance_phenotype": {
+      "name": "Tetracycline Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for tetracycline, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "tigecycline_resistance_phenotype": {
+      "name": "Tigecycline Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for tigecycline, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "chloramphenicol_resistance_phenotype": {
+      "name": "Chloramphenicol Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for chloramphenicol, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "azithromycin_resistance_phenotype": {
+      "name": "Azithromycin Result",
+      "x-hint": "Select a value from the template list.",
+      "description": "Phenotypic outcome of antimicrobial susceptibility testing for azithromycin, indicating whether the organism is resistant, intermediate, or susceptible.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Antibiotic Resistance Not Defined",
+            "Intermediate Antimicrobial Phenotype",
+            "Nonsusceptible Antimicrobial Phenotype",
+            "Resistant Antimicrobial Phenotype",
+            "Susceptible Antimicrobial Phenotype",
+            "Susceptible Dose Dependent Antimicrobial Phenotype",
+            "Missing",
+            "Not Collected",
+            "Not Provided",
+            "Not Applicable",
+            "Restricted Access",
+            "Not Performed"
+          ]
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    },
+    "antimicrobial_resistance_phenotype": {
+      "name": "Resistance Phenotype",
+      "x-hint": "Select one or more value from the template list.",
+      "x-split-regex": ",\\s*",
+      "description": "Summary resistance classification(s) of the isolate.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "Multi-Drug Resistant Organism (MDRO)",
+              "Extensively Drug-Resistant (XDR)",
+              "Pandrug-Resistant (PDR)",
+              "Extended-Spectrum Beta-Lactamase Positive E. coli (ESBL)",
+              "AmpC Beta-Lactamase Positive E. coli",
+              "Carbapenem-Resistant E. coli (CRE)",
+              "Carbapenemase-Producing E. coli (CPE)",
+              "Fluoroquinolone-Resistant E. coli",
+              "Aminoglycoside Resistant Bacteria (Aminoglycoside)",
+              "Colistin-Resistant E. coli",
+              "Fully Susceptible",
+              "Missing",
+              "Not Collected",
+              "Not Provided",
+              "Not Applicable",
+              "Restricted Access",
+              "Not Performed"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        {
+          "type": "string",
+          "maxLength": 0
+        }
+      ]
+    }
+  }
+}
