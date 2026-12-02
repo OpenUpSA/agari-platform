@@ -122,6 +122,29 @@ Image, Helm chart, environment variables, RS256 keys and backups are covered in
 [docs/deployment.md](docs/deployment.md); the chart itself lives in
 `agari-stack/charts/`.
 
+### Deploying to v2 staging
+
+1. Push to `master`. The [image workflow](https://github.com/OpenUpSA/agari-platform/actions/workflows/image.yml)
+   publishes `ghcr.io/openupsa/agari-platform:<short hash>`. Wait for it to go green.
+2. On the controller (`ssh ubuntu@k8s-controller.sanbi.ac.za`):
+
+   ```sh
+   cd ~/agari-stack && git pull -q && helm dependency update charts/agari-stack >/dev/null
+   helm upgrade agari charts/agari-stack -n agari-staging-v2 \
+     --reuse-values --set agari-platform.image.tag=<hash> --wait --timeout 15m
+   ```
+
+   Migrations run before the new pods start.
+3. Check: `curl -s https://api-v2-staging.openup.org.za/info/health` and
+   `kubectl -n agari-staging-v2 get pods`.
+4. Set `agari-platform.image.tag` in `agari-stack/values/staging.yaml` to the
+   new hash, so later config upgrades don't roll the image back.
+
+Roll back with `helm -n agari-staging-v2 rollback agari <REVISION> --wait`
+(revisions: `helm -n agari-staging-v2 history agari`). Database migrations are
+not undone by a rollback. Optional UAT fixtures:
+`kubectl -n agari-staging-v2 exec deploy/agari-platform-web -c web -- python manage.py seed_uat_data --force`.
+
 ## Repository layout
 
 ```
