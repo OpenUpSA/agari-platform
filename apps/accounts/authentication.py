@@ -44,7 +44,7 @@ class AgariJWTAuthentication(JWTAuthentication):
                 result = token
         if result is not None:
             try:
-                request.user.record_seen()
+                result[0].record_seen()
             except Exception:  # pragma: no cover - best effort telemetry
                 pass
         return result
