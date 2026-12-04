@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -210,6 +212,38 @@ class UserListCreateView(AgariPermissionMixin, APIView):
         return Response(payload, status=http_status)
 
 
+def _split_self_email_change(user, data):
+    """``(data_without_email, new_email_or_None)`` for a self-edit.
+
+    Someone editing their own profile cannot set ``email`` directly: a changed
+    address starts the same confirmation as ``PUT /users/email``, mailed to the
+    new address, and is saved only once that link is followed. An unchanged
+    address is simply dropped. Returns a 400 ``Response`` in place of the data
+    when the address is not valid.
+    """
+    if "email" not in data:
+        return data, None
+    rest = {key: value for key, value in data.items() if key != "email"}
+    new_email = str(data.get("email") or "").strip().lower()
+    if not new_email or new_email == (user.email or "").lower():
+        return rest, None
+    try:
+        validate_email(new_email)
+    except DjangoValidationError:
+        return Response(
+            {"error": "Validation failed", "errors": {"email": ["Enter a valid email address."]}},
+            status=status.HTTP_400_BAD_REQUEST,
+        ), None
+    # Checked before anything is saved, so a refused address leaves the rest of
+    # the profile untouched too.
+    if User.all_objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+        return Response(
+            {"error": "A user with that email already exists."},
+            status=status.HTTP_400_BAD_REQUEST,
+        ), None
+    return rest, new_email
+
+
 class UserDetailView(AgariPermissionMixin, APIView):
     """GET/PUT/POST/DELETE /users/<user_id> — view, edit, disable or enable a user.
 
@@ -234,9 +268,14 @@ class UserDetailView(AgariPermissionMixin, APIView):
         target = self._target(user_id)
         is_self = str(target.pk) == str(request.user.pk)
 
+        data = request.data or {}
+        email_change: str | None = None
         if is_self:
+            data, email_change = _split_self_email_change(target, data)
+            if isinstance(data, Response):
+                return data
             serializer = SelfProfileUpdateSerializer(
-                target, data=request.data or {}, partial=True, context={"request": request}
+                target, data=data, partial=True, context={"request": request}
             )
         else:
             access = can_manage_user(request.user, target)
@@ -265,14 +304,25 @@ class UserDetailView(AgariPermissionMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         serializer.save()
-        return Response(
-            {
-                "message": "User updated successfully",
-                "user_id": str(target.pk),
-                "updates": serializer.validated_data,
-                "is_self_edit": is_self,
-            }
-        )
+        payload = {
+            "message": "User updated successfully",
+            "user_id": str(target.pk),
+            "updates": serializer.validated_data,
+            "is_self_edit": is_self,
+        }
+        if email_change:
+            from apps.invites.services import issue_email_change
+
+            result, http_status = issue_email_change(
+                user=target, new_email=email_change, redirect_uri=data.get("redirect_uri")
+            )
+            if http_status != status.HTTP_200_OK:
+                return Response(result, status=http_status)
+            payload["message"] = (
+                "User updated successfully. Confirm the new email address from the link sent to it."
+            )
+            payload["pending_email"] = result["new_email"]
+        return Response(payload)
 
     def delete(self, request: Request, user_id: str) -> Response:
         """Disable a user (soft delete)."""

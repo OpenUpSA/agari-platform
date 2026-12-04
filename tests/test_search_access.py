@@ -37,9 +37,16 @@ def test_a_strangers_search_excludes_private_projects(
     assert response.status_code == 200
     body = str(search.search_body)
     assert str(project.pk) not in body, "a private project must leave a stranger's filter"
-    # Fails closed to the open visibilities only — nothing role-based.
+    # Fails closed to published documents of the open visibilities only.
     access = search.search_body["query"]["bool"]["filter"]
-    assert access == {"terms": {"visibility": ["public", "semi-private"]}}
+    assert access == {
+        "bool": {
+            "filter": [
+                {"term": {"status": "published"}},
+                {"terms": {"visibility": ["public", "semi-private"]}},
+            ]
+        }
+    }
 
 
 def test_a_project_member_searches_their_private_project(

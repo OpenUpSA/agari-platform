@@ -926,7 +926,8 @@ def test_email_change_issues_a_confirmation_link(api, authenticate, plain_user, 
     assert len(mailoutbox) == 1
     message = mailoutbox[0]
     assert message.subject == "Confirm your new email for AGARI"
-    assert message.to == ["plain@example.org"]
+    # Mailed to the new address: following the link proves the person owns it.
+    assert message.to == ["moved@example.org"]
     assert "moved@example.org" in message.body
     assert "confirm-email-change" in message.body
     plain_user.refresh_from_db()
@@ -1672,9 +1673,8 @@ def test_an_email_change_is_confirmed_through_the_token(api, authenticate, plain
         {"new_email": "confirmed@example.org", "redirect_uri": "https://app.example.org"},
     )
     assert "link" not in response.json()
-    # Today the confirmation is mailed to the *current* address (a known gap the
-    # UAT records as PROF-02); either way it is no longer in the response.
-    token = _token_from_link(_mailed_link(plain_user.email))
+    # The confirmation goes to the new address (UAT PROF-02), never the response.
+    token = _token_from_link(_mailed_link("confirmed@example.org"))
 
     result = api.post(f"/invites/email/{token}/confirm")
 
