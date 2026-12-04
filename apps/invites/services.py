@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
@@ -452,6 +454,10 @@ def issue_email_change(
     colleague's, say) and collect the invitations later sent to it.
     """
     new_email = (new_email or "").strip().lower()
+    try:
+        validate_email(new_email)
+    except DjangoValidationError:
+        return {"error": "Enter a valid email address."}, BAD_REQUEST
     if User.all_objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
         return {"error": "A user with that email already exists."}, BAD_REQUEST
 

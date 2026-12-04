@@ -37,13 +37,13 @@ def test_a_strangers_search_excludes_private_projects(
     assert response.status_code == 200
     body = str(search.search_body)
     assert str(project.pk) not in body, "a private project must leave a stranger's filter"
-    # Fails closed to published documents of the open visibilities only.
+    # Fails closed to published public documents: this query returns rows.
     access = search.search_body["query"]["bool"]["filter"]
     assert access == {
         "bool": {
             "filter": [
                 {"term": {"status": "published"}},
-                {"terms": {"visibility": ["public", "semi-private"]}},
+                {"terms": {"visibility": ["public"]}},
             ]
         }
     }
@@ -71,18 +71,26 @@ def test_an_org_manager_searches_the_projects_of_their_org(
     assert str(project.pk) in str(search.search_body)
 
 
-def test_a_semi_private_project_is_open_to_every_searcher(
+def test_semi_private_records_stay_with_members_but_count_for_everyone(
     api, authenticate, plain_user, project, search
 ):
-    """Semi-private documents are admitted through their visibility, not a role."""
+    """UAT RBAC-06: semi-private rows are for members; aggregations (the
+    dashboard) include semi-private data for everyone."""
     project.privacy = Privacy.SEMI_PRIVATE
     project.save(update_fields=["privacy"])
     authenticate(plain_user)
 
-    response = api.post("/search/", {"query": {"match_all": {}}})
+    api.post("/search/", {"query": {"match_all": {}}})
+    assert "semi-private" not in str(search.search_body), "a row query"
 
-    assert response.status_code == 200
-    assert "semi-private" in str(search.search_body)
+    api.post("/search/", {"size": 0, "aggs": {"c": {"terms": {"field": "country"}}}})
+    assert "semi-private" in str(search.search_body), "an aggregation-only query"
+
+    api.post(
+        "/search/",
+        {"size": 0, "aggs": {"c": {"terms": {"field": "x"}, "aggs": {"h": {"top_hits": {}}}}}},
+    )
+    assert "semi-private" not in str(search.search_body), "top_hits returns rows"
 
 
 def test_the_access_filter_joins_a_callers_bool_query(

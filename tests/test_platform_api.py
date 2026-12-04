@@ -1795,6 +1795,39 @@ def test_search_drops_the_arranger_missing_bucket_flag(api, authenticate, plain_
     assert "missing_bucket" not in str(search.search_body)
 
 
+def test_search_keeps_missing_bucket_inside_composite_sources(
+    api, authenticate, plain_user, search
+):
+    """The dashboard's composite counts must include documents with an empty
+    field (UAT DASH-03): Elasticsearch accepts the flag on composite sources."""
+    authenticate(plain_user)
+
+    response = api.post(
+        "/search/",
+        {
+            "size": 0,
+            "aggs": {
+                "dash": {
+                    "composite": {
+                        "sources": [
+                            {"c": {"terms": {"field": "country.keyword", "missing_bucket": True}}}
+                        ]
+                    },
+                    "aggs": {"t": {"terms": {"field": "x", "missing_bucket": True}}},
+                }
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    dash = search.search_body["aggs"]["dash"]
+    assert dash["composite"]["sources"][0]["c"]["terms"] == {
+        "field": "country",
+        "missing_bucket": True,
+    }
+    assert dash["aggs"]["t"]["terms"] == {"field": "x"}, "not valid outside composite sources"
+
+
 def test_search_returns_the_cluster_response_verbatim(api, authenticate, plain_user, search):
     search.search_response = {"hits": {"total": {"value": 1}, "hits": [{"_id": "abc"}]}}
     authenticate(plain_user)

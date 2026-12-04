@@ -301,9 +301,12 @@ def test_search_admits_only_published_documents_to_outsiders(
     public = _project(organisation, pathogen, "Open", Privacy.PUBLIC)
     semi = _project(organisation, pathogen, "Semi", Privacy.SEMI_PRIVATE)
     rule = access_filter(plain_user)
+    counts = access_filter(plain_user, rows=False)
 
     assert _matches(rule, _doc(public, "published"))
-    assert _matches(rule, _doc(semi, "published"))
+    assert not _matches(rule, _doc(semi, "published")), "semi-private rows: members only"
+    assert _matches(counts, _doc(semi, "published")), "but they count in aggregations"
+    assert not _matches(counts, _doc(semi, "validated"))
     assert not _matches(rule, _doc(public, "validated"))
     assert not _matches(rule, _doc(semi, "error"))
     assert not _matches(rule, _doc(project, "published"))
@@ -466,3 +469,16 @@ def test_a_taken_or_invalid_address_is_refused(
     assert mailoutbox == []
     plain_user.refresh_from_db()
     assert plain_user.bio != "x", "a refused address saves nothing"
+
+
+def test_the_email_change_endpoint_refuses_a_malformed_address(
+    api, authenticate, plain_user, mailoutbox
+):
+    """UAT PROF-01: an invalid address is refused, not sent and failed."""
+    authenticate(plain_user)
+
+    response = api.put("/users/email", {"new_email": "not-an-email-at-all"})
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "Enter a valid email address."
+    assert mailoutbox == []

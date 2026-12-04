@@ -16,6 +16,7 @@ from typing import Any
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.activity.services import log_event
@@ -59,7 +60,10 @@ __all__ = [
     "store_upload",
     "submission_detail",
     "unpublish_isolates",
-    "user_sees_drafts",
+    "can_edit_submission",
+    "can_see_submission",
+    "sees_all_drafts",
+    "visible_isolates",
 ]
 
 #: Statuses that still accept file uploads and deletions (legacy list, verbatim).
@@ -121,26 +125,72 @@ def is_org_manager(organisation, user: Any) -> bool:
     ).exists()
 
 
-def user_sees_drafts(project: Project, user: Any) -> bool:
-    """Drafts are internal: only the people who run the project see them.
+def sees_all_drafts(project: Project, user: Any) -> bool:
+    """Who sees every unpublished submission of ``project`` (RBAC matrix:
+    "View all submissions (Draft & Published)").
 
-    The legacy code showed drafts to system admins and project members. Org
-    owners and admins are added here because they already hold
-    ``view_project_submissions`` over every project of their organisation, and
-    hiding a submission from somebody who may edit the project was an accident,
-    not a policy.
+    System administrators, the project's admins and its organisation's owners
+    and admins. Contributors see only their own drafts and viewers none — see
+    :func:`can_see_submission`.
     """
-    return is_project_member(project, user) or is_org_manager(project.organisation, user)
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_system_admin", False):
+        return True
+    if ProjectMembership.objects.filter(
+        project=project, user=user, role=ProjectRole.ADMIN, deleted_at__isnull=True
+    ).exists():
+        return True
+    return is_org_manager(project.organisation, user)
+
+
+def may_upload(project: Project, user: Any) -> bool:
+    """Whether ``user`` holds ``upload_submission`` on ``project``."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    from apps.core.rbac import PermissionEngine
+
+    return PermissionEngine(user).check("upload_submission", project=project).granted
+
+
+def owns_submission(submission: Submission, user: Any) -> bool:
+    """The creator, while they may still upload to the project.
+
+    A contributor who is downgraded to viewer stops seeing their old drafts:
+    the matrix gives viewers no drafts at all.
+    """
+    return (
+        submission.user_id is not None
+        and submission.user_id == getattr(user, "pk", None)
+        and may_upload(submission.project, user)
+    )
+
+
+def can_see_submission(submission: Submission, user: Any) -> bool:
+    """Published submissions are visible to whoever may see the project's
+    submissions; anything else only to :func:`sees_all_drafts` and its owner."""
+    if submission.status == SubmissionStatus.PUBLISHED:
+        return True
+    return can_edit_submission(submission, user)
+
+
+def can_edit_submission(submission: Submission, user: Any) -> bool:
+    """Uploading to, validating, publishing, unpublishing, renaming or deleting
+    a submission: the people who see all drafts, and the submission's owner
+    (RBAC matrix: "Publish own draft submissions" / "Publish any draft
+    submission")."""
+    return sees_all_drafts(submission.project, user) or owns_submission(submission, user)
 
 
 def visible_isolates(submission: Submission, user: Any):
     """The isolates of ``submission`` that ``user`` may read.
 
-    People who see drafts see every isolate; everybody else sees published
-    isolates of published submissions only.
+    The submission's owner and the people who see all drafts see every
+    isolate; everybody else sees published isolates of published submissions
+    only.
     """
     queryset = Isolate.objects.filter(submission_id=submission.pk)
-    if user_sees_drafts(submission.project, user):
+    if can_edit_submission(submission, user):
         return queryset
     if submission.status != SubmissionStatus.PUBLISHED:
         return queryset.none()
@@ -148,36 +198,27 @@ def visible_isolates(submission: Submission, user: Any):
 
 
 def can_manage_submission(submission: Submission, user: Any) -> bool:
-    """Who may destroy or unpublish a submission's row.
-
-    The legacy service applied this authorisation to both ``DELETE`` and
-    ``unpublish2``: system admins, project admins, org managers and the person
-    who created the submission.
-    """
-    if not getattr(user, "is_authenticated", False):
-        return False
-    if getattr(user, "is_system_admin", False):
-        return True
-    project = submission.project
-    if ProjectMembership.objects.filter(
-        project=project, user=user, role=ProjectRole.ADMIN, deleted_at__isnull=True
-    ).exists():
-        return True
-    if is_org_manager(project.organisation, user):
-        return True
-    return submission.user_id == getattr(user, "pk", None)
+    """Who may destroy or unpublish a submission: see :func:`can_edit_submission`."""
+    return can_edit_submission(submission, user)
 
 
 # ---------------------------------------------------------------------------
 # Reads
 # ---------------------------------------------------------------------------
-def list_submissions(project: Project, *, include_drafts: bool):
+def list_submissions(project: Project, user: Any):
+    """The submissions of ``project`` that ``user`` may see.
+
+    Anything short of published (draft, validating, validated, error,
+    finalised) is visible only to :func:`sees_all_drafts` and, for their own
+    submissions, to contributors.
+    """
     queryset = Submission.objects.for_project(project).with_counts()
-    if not include_drafts:
-        # Anything short of published (draft, validating, validated, error,
-        # finalised) is internal to the people who run the project.
-        queryset = queryset.filter(status=SubmissionStatus.PUBLISHED)
-    return list(queryset)
+    if sees_all_drafts(project, user):
+        return list(queryset)
+    visible = Q(status=SubmissionStatus.PUBLISHED)
+    if may_upload(project, user):
+        visible |= Q(user_id=getattr(user, "pk", None))
+    return list(queryset.filter(visible))
 
 
 def submission_detail(submission: Submission) -> dict[str, Any]:
@@ -437,36 +478,56 @@ def replace_isolates(
             SubmissionFile.objects.filter(object_id=isolate.object_id).delete()
     Isolate.objects.filter(submission_id=submission_id).delete()
 
-    created: list[Isolate] = []
+    rows_by_id: dict[str, list[int]] = {}
     for index, row in enumerate(rows):
-        isolate_id = row.get("isolate_id") or ""
-        if isolate_id and not settings.ALLOW_DUPLICATE_ISOLATE_IDS:
-            duplicate = Isolate.objects.filter(isolate_data__isolate_id=isolate_id).exists()
-            if duplicate:
-                created.append(
-                    Isolate.objects.create(
-                        submission=submission,
-                        isolate_data=row,
-                        tsv_row=index + 1,
-                        status=IsolateStatus.ERROR,
-                        error=f"Isolate ID '{isolate_id}' already exists in the database",
-                    )
+        isolate_id = str(row.get("isolate_id") or "").strip()
+        if isolate_id:
+            rows_by_id.setdefault(isolate_id, []).append(index + 1)
+
+    created: list[Isolate] = []
+    preflight: dict[int, list[dict[str, Any]]] = {}
+    for index, row in enumerate(rows):
+        tsv_row = index + 1
+        isolate_id = str(row.get("isolate_id") or "").strip()
+        problems: list[dict[str, Any]] = []
+        same_file = rows_by_id.get(isolate_id, [])
+        if isolate_id and len(same_file) > 1:
+            # Always an error: two rows of one TSV cannot describe the same
+            # isolate (UAT SUBM-05).
+            others = ", ".join(str(n) for n in same_file if n != tsv_row)
+            problems.append(
+                _row_error(
+                    tsv_row,
+                    isolate_id,
+                    f"Duplicate isolate ID '{isolate_id}': it also appears on row(s) {others}.",
                 )
-                logger.info("Duplicate isolate_id found: %s (row %s)", isolate_id, index + 1)
-                continue
-        created.append(
-            Isolate.objects.create(
-                submission=submission,
-                isolate_data=row,
-                tsv_row=index + 1,
-                isolate_id=isolate_id,
             )
+        elif (
+            isolate_id
+            and not settings.ALLOW_DUPLICATE_ISOLATE_IDS
+            and Isolate.objects.filter(isolate_data__isolate_id=isolate_id).exists()
+        ):
+            problems.append(
+                _row_error(
+                    tsv_row, isolate_id, f"Isolate ID '{isolate_id}' already exists in the database"
+                )
+            )
+            logger.info("Duplicate isolate_id found: %s (row %s)", isolate_id, tsv_row)
+        isolate = Isolate.objects.create(
+            submission=submission,
+            isolate_data=row,
+            tsv_row=tsv_row,
+            isolate_id=isolate_id,
         )
+        if problems:
+            preflight[isolate.pk] = problems
+        created.append(isolate)
 
     to_index: list[Isolate] = []
     for isolate in created:
         is_valid, errors = validate_row(isolate.isolate_data or {}, isolate.tsv_row or 0, schema)
-        if not is_valid:
+        errors = preflight.get(isolate.pk, []) + (errors or [])
+        if errors:
             isolate.error = errors
             isolate.status = IsolateStatus.ERROR
             isolate.save(update_fields=["error", "status", "updated_at"])
@@ -521,6 +582,19 @@ def replace_isolates(
     return payload
 
 
+def _row_error(row: int, isolate_id: str, message: str) -> dict[str, Any]:
+    """A validation error shaped like :func:`schemas.validate_row`'s, so the
+    Errors tab and the downloadable error log show it alongside the rest."""
+    return {
+        "row": row,
+        "field": "isolate_id",
+        "invalid_value": isolate_id,
+        "x-hint": "Each isolate ID may appear only once.",
+        "message": message,
+        "description": "",
+    }
+
+
 def parse_tsv(submission: Submission, content: str) -> list[dict[str, Any]]:
     """Parse TSV text against the project's pathogen schema."""
     try:
@@ -549,7 +623,7 @@ def publish_readiness(submission: Submission) -> tuple[int, int]:
     return ready, total
 
 
-def publish_isolates(submission: Submission) -> int:
+def publish_isolates(submission: Submission, user: Any = None) -> int:
     isolates = Isolate.objects.filter(submission_id=submission.pk, **_PUBLISH_READY)
     count = isolates.count()
     with transaction.atomic():
@@ -562,15 +636,13 @@ def publish_isolates(submission: Submission) -> int:
             submission_id=submission.pk, status=IsolateStatus.PUBLISHED
         ).select_related("submission__project")
     )
-    log_event(
-        ActivityType.SUBMISSION_PUBLISHED,
-        submission.pk,
-        {"published_isolates": count},
+    _log_submission_event(
+        ActivityType.SUBMISSION_PUBLISHED, submission, user, {"sample_count": count}
     )
     return count
 
 
-def unpublish_isolates(submission: Submission) -> int:
+def unpublish_isolates(submission: Submission, user: Any = None) -> int:
     reverted = Isolate.objects.filter(submission_id=submission.pk, status=IsolateStatus.PUBLISHED)
     count = reverted.count()
     with transaction.atomic():
@@ -583,12 +655,22 @@ def unpublish_isolates(submission: Submission) -> int:
             submission_id=submission.pk, status=IsolateStatus.VALIDATED
         ).select_related("submission__project")
     )
-    log_event(
-        ActivityType.SUBMISSION_UNPUBLISHED,
-        submission.pk,
-        {"unpublished_isolates": count},
+    _log_submission_event(
+        ActivityType.SUBMISSION_UNPUBLISHED, submission, user, {"sample_count": count}
     )
     return count
+
+
+def _log_submission_event(log_type: str, submission: Submission, user, extra: dict) -> None:
+    """Record a submission event twice: on the submission (its detail page) and
+    on its project (the project activity log), with the acting user."""
+    payload = {
+        "submission_id": submission.pk,
+        "submission_name": submission.submission_name,
+        **extra,
+    }
+    log_event(log_type, submission.pk, payload, user=user)
+    log_event(log_type, submission.project_id, payload, user=user)
 
 
 # ---------------------------------------------------------------------------

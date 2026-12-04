@@ -35,8 +35,10 @@ from .tasks import BULK_SIZE
 
 logger = logging.getLogger(__name__)
 
-#: Visibility values that are readable without a project role.
+#: Visibilities whose published data counts towards aggregations for everyone.
 OPEN_VISIBILITIES = ["public", "semi-private"]
+#: Visibilities whose published *records* anyone signed in may read.
+ROW_VISIBILITIES = ["public"]
 
 PUBLISHED = IsolateStatus.PUBLISHED.value
 
@@ -44,15 +46,18 @@ DEFAULT_BATCH_SIZE = 500
 MAX_BATCH_SIZE = 2000
 
 
-def access_filter(user) -> dict[str, Any]:
+def access_filter(user, *, rows: bool = True) -> dict[str, Any]:
     """The filter appended to every search query.
 
     A document is admitted when either holds:
 
-    * it belongs to a project whose unpublished data the caller may see (its
-      members, and its organisation's owners and admins) — every status;
-    * it is **published** and belongs to a project the caller may see (an
-      organisation-wide role) or to a public/semi-private project.
+    * it belongs to a project whose unpublished data the caller may see in full
+      (its admins, and its organisation's owners and admins) — every status;
+    * it is **published** and belongs to a project the caller may see (a
+      member, or an organisation-wide role) or to a public project — or, when
+      the query returns no rows (``rows=False``: counts and charts only), to a
+      semi-private project. Semi-private records are for members; everyone else
+      gets the aggregated view the dashboard shows (UAT RBAC-06).
 
     Fails closed for an anonymous caller: published documents of the open
     visibilities only, exactly like a signed-in user with no project roles.
@@ -60,7 +65,8 @@ def access_filter(user) -> dict[str, Any]:
     project_ids = accessible_project_ids(user) if user is not None else []
     draft_ids = draft_project_ids(user) if user is not None else []
 
-    readable: dict[str, Any] = {"terms": {"visibility": OPEN_VISIBILITIES}}
+    visibilities = OPEN_VISIBILITIES if not rows else ROW_VISIBILITIES
+    readable: dict[str, Any] = {"terms": {"visibility": visibilities}}
     if project_ids:
         readable = {
             "bool": {
@@ -77,6 +83,34 @@ def access_filter(user) -> dict[str, Any]:
             "minimum_should_match": 1,
         }
     }
+
+
+def _has_top_hits(aggs: Any) -> bool:
+    if not isinstance(aggs, dict):
+        return False
+    for node in aggs.values():
+        if not isinstance(node, dict):
+            continue
+        if "top_hits" in node:
+            return True
+        if _has_top_hits(node.get("aggs")) or _has_top_hits(node.get("aggregations")):
+            return True
+    return False
+
+
+def returns_rows(body: dict[str, Any]) -> bool:
+    """Whether ``body`` returns documents, not just aggregations.
+
+    Elasticsearch returns ten hits when ``size`` is absent; ``top_hits`` returns
+    documents from inside an aggregation.
+    """
+    try:
+        size = int(body.get("size", 10))
+    except (TypeError, ValueError):
+        return True
+    if size != 0:
+        return True
+    return _has_top_hits(body.get("aggs")) or _has_top_hits(body.get("aggregations"))
 
 
 # ---------------------------------------------------------------------------
@@ -214,12 +248,36 @@ def validate_client_query(data: dict[str, Any]) -> None:
             _check_aggregations(data[key], key)
 
 
-def _drop_keys(value: Any, unwanted: str) -> Any:
-    """Recursively remove ``unwanted`` keys from a query body."""
+def _drop_missing_bucket(value: Any, *, in_composite_sources: bool = False) -> Any:
+    """Remove ``missing_bucket`` wherever Elasticsearch would reject it.
+
+    Composite aggregation *sources* accept it (and need it: without it a
+    document with no value for one source is dropped from every bucket, so the
+    dashboard under-counts whenever an optional field is empty). Everywhere
+    else — a plain ``terms`` aggregation, say — it is an Arranger flag that
+    Elasticsearch refuses, so it goes.
+    """
     if isinstance(value, dict):
-        return {key: _drop_keys(item, unwanted) for key, item in value.items() if key != unwanted}
+        cleaned: dict[str, Any] = {}
+        for key, item in value.items():
+            if key == "missing_bucket" and not in_composite_sources:
+                continue
+            if key == "composite" and isinstance(item, dict):
+                cleaned[key] = {
+                    sub_key: (
+                        _drop_missing_bucket(sub_item, in_composite_sources=True)
+                        if sub_key == "sources"
+                        else _drop_missing_bucket(sub_item)
+                    )
+                    for sub_key, sub_item in item.items()
+                }
+                continue
+            cleaned[key] = _drop_missing_bucket(item, in_composite_sources=in_composite_sources)
+        return cleaned
     if isinstance(value, list):
-        return [_drop_keys(item, unwanted) for item in value]
+        return [
+            _drop_missing_bucket(item, in_composite_sources=in_composite_sources) for item in value
+        ]
     return value
 
 
@@ -231,18 +289,19 @@ def normalize_client_query(data: Any) -> Any:
     * field names carry the ``.keyword`` analyser suffix. The index is dynamic,
       so the suffix is stripped - kept verbatim from the legacy handler,
       including the round-trip through a JSON string;
-    * ``missing_bucket`` ("also bucket the documents that have no value") is an
-      Arranger flag no Elasticsearch aggregation accepts - it is dropped, and
-      those documents are simply not counted, which is the cluster's own
-      default behaviour.
+    * ``missing_bucket`` ("also bucket the documents that have no value") is
+      kept inside composite aggregation sources, which accept it, and dropped
+      everywhere else, where Elasticsearch would refuse the query.
 
     Raises ``ValueError`` when the body is not JSON-serialisable.
     """
     data = json.loads(json.dumps(data).replace(".keyword", ""))
-    return _drop_keys(data, "missing_bucket")
+    return _drop_missing_bucket(data)
 
 
-def apply_access_filter(query_body: dict[str, Any], user) -> dict[str, Any]:
+def apply_access_filter(
+    query_body: dict[str, Any], user, *, rows: bool | None = None
+) -> dict[str, Any]:
     """Return ``query_body`` with the access filter merged into its query.
 
     Three cases, matching the legacy service:
@@ -250,24 +309,28 @@ def apply_access_filter(query_body: dict[str, Any], user) -> dict[str, Any]:
     * a ``bool`` query already exists → the filter joins its ``filter`` list;
     * some other query exists → it becomes ``bool.must`` next to the filter;
     * no query at all → the filter *is* the query.
+
+    ``rows`` says whether the caller gets documents back; by default it is
+    worked out from the body (:func:`returns_rows`).
     """
     body = dict(query_body)
+    rule = access_filter(user, rows=returns_rows(body) if rows is None else rows)
     user_query = body.get("query")
 
     if isinstance(user_query, dict) and isinstance(user_query.get("bool"), dict):
         bool_query = dict(user_query["bool"])
         filters = bool_query.get("filter")
         if isinstance(filters, list):
-            bool_query["filter"] = [*filters, access_filter(user)]
+            bool_query["filter"] = [*filters, rule]
         elif filters is None:
-            bool_query["filter"] = [access_filter(user)]
+            bool_query["filter"] = [rule]
         else:
-            bool_query["filter"] = [filters, access_filter(user)]
+            bool_query["filter"] = [filters, rule]
         body["query"] = {"bool": bool_query}
     elif user_query:
-        body["query"] = {"bool": {"must": user_query, "filter": access_filter(user)}}
+        body["query"] = {"bool": {"must": user_query, "filter": rule}}
     else:
-        body["query"] = access_filter(user)
+        body["query"] = rule
     return body
 
 

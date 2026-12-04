@@ -357,17 +357,26 @@ def accessible_project_ids(user: Any) -> list[str]:
 
 
 def draft_project_ids(user: Any) -> list[str]:
-    """Projects whose unpublished data ``user`` may see.
+    """Projects whose unpublished data ``user`` may see in full.
 
-    The people who run a project: its members, and the owners and admins of its
-    organisation (see ``apps.submissions.services.user_sees_drafts``).
+    The project's admins and its organisation's owners and admins (RBAC
+    matrix: "View sample data from all drafts"); see
+    ``apps.submissions.services.sees_all_drafts``. Contributors reach their own
+    drafts through the submission endpoints, not search.
     """
     if not getattr(user, "is_authenticated", False):
         return []
     if getattr(user, "is_system_admin", False):
         return _all_project_ids()
+    ProjectMembership = apps.get_model("projects", "ProjectMembership")  # noqa: N806
+    administered = {
+        str(pk)
+        for pk in ProjectMembership.objects.filter(
+            user=user, role=ProjectRole.ADMIN, deleted_at__isnull=True
+        ).values_list("project_id", flat=True)
+    }
     org_ids = _organisation_ids_with_roles(user, [OrgRole.OWNER, OrgRole.ADMIN])
-    return sorted(_live_project_member_ids(user) | _projects_of_organisations(org_ids))
+    return sorted(administered | _projects_of_organisations(org_ids))
 
 
 # ---------------------------------------------------------------------------

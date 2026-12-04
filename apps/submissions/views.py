@@ -30,7 +30,7 @@ from rest_framework.views import APIView
 
 from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
-from apps.core.enums import ActivityType, FileType, IsolateStatus, Privacy, SubmissionStatus
+from apps.core.enums import ActivityType, FileType, IsolateStatus, Privacy
 from apps.core.rbac import accessible_project_ids
 from apps.search.backend import SearchUnavailable, get_backend
 from apps.storage import s3
@@ -102,7 +102,19 @@ class ProjectScopedView(AgariPermissionMixin, APIView):
         return services.get_project(self.kwargs.get("project_id"))
 
     def get_submission(self, project) -> Submission | None:
-        return services.get_submission(project, self.kwargs.get("submission_id"))
+        """The submission named in the URL, or ``None`` when the caller may not
+        reach it: reads need :func:`services.can_see_submission`, writes
+        :func:`services.can_edit_submission`. Hidden and missing look the same
+        (404), so a submission's existence is not disclosed either."""
+        submission = services.get_submission(project, self.kwargs.get("submission_id"))
+        if submission is None:
+            return None
+        user = self.request.user
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            allowed = services.can_see_submission(submission, user)
+        else:
+            allowed = services.can_edit_submission(submission, user)
+        return submission if allowed else None
 
 
 # ---------------------------------------------------------------------------
@@ -122,8 +134,7 @@ class ProjectSubmissionListView(ProjectScopedView):
             return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
-            include_drafts = services.user_sees_drafts(project, request.user)
-            submissions = services.list_submissions(project, include_drafts=include_drafts)
+            submissions = services.list_submissions(project, request.user)
             return Response(
                 {
                     "project_id": str(project.pk),
@@ -204,12 +215,6 @@ class ProjectSubmissionDetailView(ProjectScopedView):
             return Response(
                 {"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND
             ), None
-        if submission.status != SubmissionStatus.PUBLISHED and not services.user_sees_drafts(
-            project, request.user
-        ):
-            return Response(
-                {"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND
-            ), None
         return None, submission
 
     def get(self, request: Request, project_id: str, submission_id: str) -> Response:
@@ -263,7 +268,14 @@ class ProjectSubmissionDetailView(ProjectScopedView):
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
+            project_id, name = submission.project_id, submission.submission_name
             services.purge_submission(submission)
+            log_event(
+                ActivityType.SUBMISSION_DELETED,
+                project_id,
+                {"submission_id": submission_id, "submission_name": name},
+                user=request.user,
+            )
             return Response({"message": f"Submission {submission_id} deleted successfully"})
         except Exception as exc:  # noqa: BLE001
             logger.exception("Error deleting submission %s", submission_id)
@@ -661,7 +673,7 @@ class ProjectSubmissionPublishView(ProjectScopedView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        published = services.publish_isolates(submission)
+        published = services.publish_isolates(submission, request.user)
         return Response({"message": f"Submission published successfully with {published} isolates"})
 
 
@@ -680,7 +692,7 @@ class ProjectSubmissionUnpublishView(ProjectScopedView):
             # colleague's submission exists.
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        reverted = services.unpublish_isolates(submission)
+        reverted = services.unpublish_isolates(submission, request.user)
         return Response(
             {
                 "message": f"Submission unpublished successfully. {reverted} isolates "
@@ -785,7 +797,7 @@ class DownloadQueryView(AgariPermissionMixin, APIView):
                 return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
             try:
-                results = get_backend().search(apply_access_filter(query, request.user))
+                results = get_backend().search(apply_access_filter(query, request.user, rows=True))
             except SearchUnavailable as exc:
                 return Response(
                     {"error": f"Download error: {exc}"},

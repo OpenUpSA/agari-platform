@@ -25,7 +25,9 @@ EXPECTED_PUBLIC = {"view_pathogens", "view_projects"}
 #: Roles the platform adds *on top of* the legacy map, and why. They are
 #: appended, so the legacy roles keep their order.
 PLATFORM_ADDITIONS: dict[str, list[str]] = {
-    # None: the registry matches the legacy map exactly.
+    # Org contributors upload everywhere in their organisation, so they list
+    # their own submissions too (UAT RBAC matrix, "View own submissions").
+    "view_project_submissions": ["agari-org-contributor"],
 }
 
 

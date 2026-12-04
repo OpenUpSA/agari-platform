@@ -65,6 +65,10 @@ PERMISSIONS: Mapping[str, tuple[Role, ...]] = MappingProxyType(
             Role.PROJECT_ADMIN,
             Role.PROJECT_CONTRIBUTOR,
             Role.PROJECT_VIEWER,
+            # An organisation contributor may upload to every project of the
+            # organisation, so they must be able to list their own submissions
+            # (RBAC matrix: "View own submissions").
+            Role.ORG_CONTRIBUTOR,
         ),
         # Study management
         "view_studies": (
