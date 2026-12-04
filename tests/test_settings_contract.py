@@ -296,53 +296,6 @@ def test_the_chart_renders_list_settings_as_json():
     assert text.count("| toJson") >= 3
 
 
-# ---------------------------------------------------------------------------
-# Service accounts
-# ---------------------------------------------------------------------------
-
-SERVICE_ACCOUNT_SETTINGS = (
-    "KEYCLOAK_SERVICE_ACCOUNT_ROLE",
-    "KEYCLOAK_SERVICE_ACCOUNT_ROLES",
-)
-
-
-def test_service_account_settings_have_working_defaults():
-    """An install that never sets them still signs machine clients in."""
-    result = _settings_probe({}, SERVICE_ACCOUNT_SETTINGS)
-    assert result["KEYCLOAK_SERVICE_ACCOUNT_ROLE"] == "agari-service-account"
-    assert result["KEYCLOAK_SERVICE_ACCOUNT_ROLES"] == {}
-
-
-def test_service_account_roles_accept_the_json_the_chart_renders():
-    result = _settings_probe(
-        {
-            "KEYCLOAK_SERVICE_ACCOUNT_ROLES": '{"song": ["score-reader"], "score": "report-reader"}',
-        },
-        SERVICE_ACCOUNT_SETTINGS,
-    )
-    assert result["KEYCLOAK_SERVICE_ACCOUNT_ROLES"] == {
-        "song": ["score-reader"],
-        "score": ["report-reader"],
-    }
-
-
-def test_service_account_roles_accept_client_equals_role_pairs():
-    result = _settings_probe(
-        {"KEYCLOAK_SERVICE_ACCOUNT_ROLES": "song=score-reader, score=report-reader"},
-        SERVICE_ACCOUNT_SETTINGS,
-    )
-    assert result["KEYCLOAK_SERVICE_ACCOUNT_ROLES"] == {
-        "song": ["score-reader"],
-        "score": ["report-reader"],
-    }
-
-
-def test_a_malformed_service_account_roles_value_fails_at_startup():
-    """A silently ignored override would grant the wrong permissions."""
-    with pytest.raises(AssertionError):
-        _settings_probe({"KEYCLOAK_SERVICE_ACCOUNT_ROLES": "song"}, SERVICE_ACCOUNT_SETTINGS)
-
-
 def test_a_deployment_without_a_mail_relay_passes_system_checks():
     """``mail.E001`` is an error, and would fail the chart's migrate hook Job."""
     env = dict(os.environ)

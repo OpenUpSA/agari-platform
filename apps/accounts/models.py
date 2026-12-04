@@ -108,14 +108,6 @@ class User(UUIDModel, AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(
         default=False, help_text=_("Can sign in to the administration site.")
     )
-    is_service_account = models.BooleanField(
-        default=False,
-        db_index=True,
-        help_text=_(
-            "Machine account a client_credentials token signs in as. Hidden from the "
-            "user directory and refused by the sign-in endpoints."
-        ),
-    )
     date_joined = models.DateTimeField(default=timezone.now)
     last_seen_at = models.DateTimeField(null=True, blank=True)
     deleted_at = models.DateTimeField(null=True, blank=True, default=None, db_index=True)
@@ -159,11 +151,6 @@ class User(UUIDModel, AbstractBaseUser, PermissionsMixin):
     @property
     def is_deleted(self) -> bool:
         return self.deleted_at is not None
-
-    @property
-    def can_sign_in(self) -> bool:
-        """Machine accounts authenticate as their client, never through email."""
-        return not self.is_service_account
 
     # -- authorisation ------------------------------------------------------
 

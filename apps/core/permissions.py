@@ -7,11 +7,6 @@ without a coordinated frontend release.
 
 An empty role list means "no roles required", i.e. the permission is held by
 anonymous callers as well (see ``view_pathogens`` / ``view_projects``).
-
-One role is a platform addition: ``agari-service-account``, which a
-``client_credentials`` token holds. It grants nothing by default: it used to
-hold ``create_user`` so the SPA could mint sign-in links through a service
-account, which let anyone with the SPA's public client id sign in as anyone.
 """
 
 from __future__ import annotations

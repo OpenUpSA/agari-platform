@@ -61,24 +61,6 @@ def _mailed_link(to: str) -> str:
     raise AssertionError(f"no link was mailed to {to}")
 
 
-#: Robot sign-in is off by default; the tests that exercise it turn it on and
-#: give ``dms`` its own secret, the only way a client_credentials token is issued.
-DMS_SECRET = "dms-test-secret"
-
-
-@pytest.fixture
-def client_credentials_on(settings):
-    settings.KEYCLOAK_CLIENT_CREDENTIALS_ENABLED = True
-    settings.KEYCLOAK_CLIENT_SECRETS = {"dms": DMS_SECRET}
-
-
-def _client_credentials(api, client_id="dms", secret=DMS_SECRET):
-    body = {"grant_type": "client_credentials", "client_id": client_id}
-    if secret is not None:
-        body["client_secret"] = secret
-    return api.post(LOGIN, body)
-
-
 @pytest.fixture
 def submission(api, authenticate, project, project_admin):
     """One draft submission, created through the API."""
@@ -304,183 +286,23 @@ def test_an_unsupported_grant_type_is_rejected(api):
     assert response.json()["error"] == "unsupported_grant_type"
 
 
-# ---------------------------------------------------------------------------
-# client credentials: the service account a machine token signs in as
-# ---------------------------------------------------------------------------
+def test_machine_sign_in_is_not_offered(api, settings):
+    """There are no machine accounts: ``client_credentials`` is refused even
+    for a trusted client id that presents a secret."""
+    settings.KEYCLOAK_TRUSTED_CLIENT_IDS = ["dms", "agari-frontend"]
+    settings.KEYCLOAK_CLIENT_SECRETS = {"dms": "dms-secret"}
 
-
-def test_client_credentials_is_off_by_default(api, roles_synced):
-    """No deployed client needs a machine token, so the grant is refused."""
-    response = _client_credentials(api)
+    response = api.post(
+        LOGIN,
+        {"grant_type": "client_credentials", "client_id": "dms", "client_secret": "dms-secret"},
+    )
 
     assert response.status_code == 400
     assert response.json()["error"] == "unsupported_grant_type"
-    assert not User.objects.filter(username="service-account-dms").exists()
-
-
-@pytest.mark.parametrize("client_id", ["dms", "agari-frontend"])
-def test_a_public_client_id_alone_is_not_a_machine_credential(
-    api, roles_synced, client_credentials_on, settings, client_id
-):
-    """The SPA's client ids are public: knowing one must not mint a token."""
-    settings.KEYCLOAK_TRUSTED_CLIENT_IDS = ["dms", "agari-frontend"]
-
-    response = _client_credentials(api, client_id=client_id, secret=None)
-
-    assert response.status_code == 401
-    assert response.json()["error"] == "invalid_client"
-
-
-def test_client_credentials_needs_the_clients_own_secret(
-    api, roles_synced, client_credentials_on, settings
-):
-    settings.KEYCLOAK_CLIENT_SECRETS = {"dms": DMS_SECRET, "song": "song-secret"}
-
-    wrong = _client_credentials(api, secret="not-it")
-    someone_elses = _client_credentials(api, secret="song-secret")
-
-    assert wrong.status_code == 401
-    assert someone_elses.status_code == 401
-
-
-def test_client_credentials_signs_in_as_the_clients_service_account(
-    api, roles_synced, client_credentials_on
-):
-    response = _client_credentials(api)
-
-    assert response.status_code == 200
-    payload = response.json()
-    # Without a ``sub`` the token cannot authenticate anything at all.
-    assert payload["sub"]
-    assert payload["preferred_username"] == "service-account-dms"
-    assert payload["email"] == "service-account-dms@service-accounts.invalid"
-    assert payload["token_type"] == "Bearer"
-    # A machine token is not an interactive session, so there is no ID token.
-    assert payload["id_token"] == ""
-
-
-def test_the_service_account_token_authenticates_as_the_service_account(
-    api, roles_synced, client_credentials_on
-):
-    access_token = _client_credentials(api).json()["access_token"]
-
-    response = api.get("/info/whoami", HTTP_AUTHORIZATION=f"Bearer {access_token}")
-
-    assert response.status_code == 200
-    assert response.json()["username"] == "service-account-dms"
-
-
-def test_the_service_account_holds_the_registry_role(api, roles_synced, client_credentials_on):
-    """Its permissions come from the registry, like any other account."""
-    from apps.accounts.service_accounts import service_account_username
-    from apps.core.enums import Role
-
-    _client_credentials(api)
-
-    user = User.objects.get(username=service_account_username("dms"))
-    assert user.is_service_account is True
-    assert set(user.groups.values_list("name", flat=True)) == {str(Role.SERVICE_ACCOUNT)}
-    # It used to hold create_user, which let it mint a sign-in link for anyone.
-    assert not user.has_perm("core.create_user")
-
-
-def test_the_service_account_cannot_mint_sign_in_links(api, roles_synced, client_credentials_on):
-    access_token = _client_credentials(api).json()["access_token"]
-    headers = {"HTTP_AUTHORIZATION": f"Bearer {access_token}"}
-
-    created = api.post(
-        "/users/",
-        {"email": "invited@example.org", "redirect_uri": "https://app.example.org"},
-        **headers,
+    assert (
+        "client_credentials"
+        not in api.get("/.well-known/openid-configuration").json()["grant_types_supported"]
     )
-    minted = api.get(
-        "/magic-link",
-        {"email": "invited@example.org", "redirect_uri": "https://app.example.org"},
-        **headers,
-    )
-
-    assert created.status_code == 403
-    assert minted.status_code == 403
-
-
-def test_the_service_account_role_can_be_overridden_per_client(
-    api, roles_synced, settings, client_credentials_on
-):
-    """A client may be pointed at any global role, including a custom one."""
-    from apps.core.models import RoleDefinition
-
-    role = RoleDefinition.objects.create(key="spa-service", name="SPA service")
-    group = Group.objects.create(name="spa-service")
-    role.group = group
-    role.save(update_fields=["group", "updated_at"])
-
-    settings.KEYCLOAK_SERVICE_ACCOUNT_ROLES = {"dms": ["spa-service"]}
-
-    _client_credentials(api)
-
-    user = User.objects.get(username="service-account-dms")
-    assert set(user.groups.values_list("name", flat=True)) == {"spa-service"}
-
-
-def test_client_credentials_requires_a_client_id(api, client_credentials_on):
-    response = api.post(LOGIN, {"grant_type": "client_credentials"})
-
-    assert response.status_code == 400
-    assert response.json()["error"] == "invalid_client"
-
-
-def test_a_client_whose_service_account_is_taken_is_refused(
-    api, roles_synced, user_factory, client_credentials_on
-):
-    """A human holding the derived username must not be signed in as a machine."""
-    user_factory("human@example.org", username="service-account-dms")
-
-    response = _client_credentials(api)
-
-    assert response.status_code == 500
-    assert response.json()["error"] == "server_error"
-
-
-def test_service_accounts_are_hidden_from_the_user_directory(
-    api, authenticate, system_admin, roles_synced, client_credentials_on
-):
-    service_account_email = "service-account-dms@service-accounts.invalid"
-    _client_credentials(api)
-    authenticate(system_admin)
-
-    listing = api.get("/users/").json()
-    search = api.get("/users/?search=service-account").json()
-    lookup = api.post("/info/userid", {"email": service_account_email})
-
-    assert service_account_email not in {row["email"] for row in listing}
-    assert search == []
-    assert lookup.status_code == 404
-
-
-def test_a_machine_account_cannot_be_sent_a_sign_in_link(
-    api, authenticate, system_admin, roles_synced, client_credentials_on
-):
-    from apps.accounts.service_accounts import SERVICE_ACCOUNT_DOMAIN
-
-    _client_credentials(api)  # creates service-account-dms
-    authenticate(system_admin)
-    body = {"redirect_uri": "https://app.example.org"}
-
-    existing = api.post(
-        "/users/", {"email": f"service-account-dms@{SERVICE_ACCOUNT_DOMAIN}", **body}
-    )
-    reserved = api.post("/users/", {"email": f"robot@{SERVICE_ACCOUNT_DOMAIN}", **body})
-    api.force_authenticate(None)
-    public = api.post(
-        "/users/sign-in-link", {"email": f"service-account-dms@{SERVICE_ACCOUNT_DOMAIN}"}
-    )
-
-    assert existing.status_code == 400
-    assert reserved.status_code == 400
-    assert existing.json()["error"] == "This account cannot sign in"
-    assert reserved.json()["error"] == "This address cannot sign in"
-    assert public.status_code == 404
-    assert not User.objects.filter(email=f"robot@{SERVICE_ACCOUNT_DOMAIN}").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -557,12 +379,6 @@ def test_the_code_grant_requires_a_code(api):
 
     assert response.status_code == 400
     assert response.json()["error"] == "invalid_request"
-
-
-def test_the_service_account_role_default_matches_the_registry(settings):
-    from apps.core.enums import Role
-
-    assert settings.KEYCLOAK_SERVICE_ACCOUNT_ROLE == str(Role.SERVICE_ACCOUNT)
 
 
 def test_refresh_grant_returns_a_new_access_token(api, user_factory):

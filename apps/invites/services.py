@@ -22,7 +22,6 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 
-from apps.accounts.service_accounts import SERVICE_ACCOUNT_DOMAIN
 from apps.activity.services import log_event
 from apps.core.enums import (
     InvitationStatus,
@@ -43,7 +42,6 @@ User = get_user_model()
 
 __all__ = [
     "LoginLink",
-    "SignInNotAllowed",
     "create_login_link",
     "issue_email_change",
     "issue_login_link",
@@ -60,15 +58,6 @@ _LOGIN_LINK_TTL_SECONDS = 600
 NOT_FOUND = status.HTTP_404_NOT_FOUND
 BAD_REQUEST = status.HTTP_400_BAD_REQUEST
 SERVER_ERROR = status.HTTP_500_INTERNAL_SERVER_ERROR
-
-
-class SignInNotAllowed(Exception):
-    """The address may not be signed in with a link.
-
-    Service accounts authenticate with client credentials and nothing else; the
-    check also covers the reserved ``@service-accounts.invalid`` domain, so a
-    caller cannot create a look-alike account either.
-    """
 
 
 # ---------------------------------------------------------------------------
@@ -335,16 +324,9 @@ def create_login_link(
 
     The link carries the token twice: as ``token``, and as ``code`` for the SPA,
     which exchanges it at the token endpoint (``grant_type=authorization_code``).
-
-    Raises :class:`SignInNotAllowed` for a machine account.
     """
     email = (email or "").strip().lower()
     user = User.objects.filter(email__iexact=email).first()
-    if user is not None and user.is_service_account:
-        raise SignInNotAllowed("This account cannot sign in")
-    if email.endswith(f"@{SERVICE_ACCOUNT_DOMAIN}"):
-        # The reserved domain: refuse before an account could be created in it.
-        raise SignInNotAllowed("This address cannot sign in")
     created = False
     if user is None:
         user = User.objects.create_user(email=email)
@@ -387,8 +369,6 @@ def issue_login_link(
             redirect_uri=redirect_uri,
             expiration_seconds=expiration_seconds,
         )
-    except SignInNotAllowed as exc:
-        return {"error": str(exc)}, BAD_REQUEST
     except Exception as exc:  # pragma: no cover - defensive
         logger.exception("Creating a sign-in link for %s failed", email)
         return {"error": f"Failed to create magic link: {exc}"}, SERVER_ERROR
@@ -434,13 +414,10 @@ def send_sign_in_link(*, email: str) -> tuple[Any, int]:
     email = (email or "").strip().lower()
     not_found = {"error": f'User with email "{email}" not found'}, NOT_FOUND
     user = User.all_objects.filter(email__iexact=email).first()
-    if user is None or user.is_service_account or not user.is_active or user.deleted_at is not None:
+    if user is None or not user.is_active or user.deleted_at is not None:
         return not_found
 
-    try:
-        login_link = create_login_link(email=user.email, redirect_uri=None)
-    except SignInNotAllowed:
-        return not_found
+    login_link = create_login_link(email=user.email, redirect_uri=None)
 
     invitation = Invitation.find_by_token(login_link.token, invitation_type=InvitationType.LOGIN)
     if not send_invitation(

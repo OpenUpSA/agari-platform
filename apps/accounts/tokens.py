@@ -224,7 +224,6 @@ def openid_configuration() -> dict[str, Any]:
             "password",
             "authorization_code",
             "refresh_token",
-            "client_credentials",
             "urn:ietf:params:oauth:grant-type:token-exchange",
         ],
         "response_types_supported": ["code", "token", "id_token"],

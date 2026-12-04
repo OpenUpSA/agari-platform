@@ -267,14 +267,6 @@ def accept_login_link(token: str) -> tuple[Any, Any]:
     if user is None or not user.is_active:
         invitation.revoke()
         return None, ({"error": "This account has been disabled"}, status.HTTP_403_FORBIDDEN)
-    if user.is_service_account:
-        # Machine accounts authenticate with client credentials only; a mailed
-        # link must never sign one in interactively.
-        invitation.revoke()
-        return None, (
-            {"error": "This account cannot sign in"},
-            status.HTTP_403_FORBIDDEN,
-        )
 
     with transaction.atomic():
         invitation.mark_accepted()

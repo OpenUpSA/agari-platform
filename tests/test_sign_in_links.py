@@ -1,9 +1,9 @@
 """Sign-in links only ever reach the owner of the mailbox.
 
 Regression tests for an account-takeover chain: the SPA used to sign in as a
-service account (``client_credentials`` with its public client id) and ask
-``POST /users/`` for a sign-in link, and the response carried the link — so
-anyone could type somebody else's address and become them. Invitation and
+machine account using only its public client id, then ask ``POST /users/``
+for a sign-in link, and the response carried the link — so anyone could type
+somebody else's address and become them. Invitation and
 email-change responses leaked their links the same way, and ``redirect_uri``
 could point an emailed link at a foreign host.
 """

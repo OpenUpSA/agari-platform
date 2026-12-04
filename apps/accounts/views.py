@@ -70,13 +70,7 @@ class UserIDByEmailView(AgariPermissionMixin, APIView):
             return Response({"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
 
         user = User.all_objects.filter(email__iexact=email).first()
-        if (
-            user is None
-            # Machine accounts are not people and must not be discoverable.
-            or user.is_service_account
-            or not user.is_active
-            or user.deleted_at is not None
-        ):
+        if user is None or not user.is_active or user.deleted_at is not None:
             return Response(
                 {"error": f'User with email "{email}" not found'},
                 status=status.HTTP_404_NOT_FOUND,
@@ -92,10 +86,8 @@ class UserIDByEmailView(AgariPermissionMixin, APIView):
 class SignInLinkView(AgariPermissionMixin, APIView):
     """POST /users/sign-in-link — email a sign-in link to an existing account.
 
-    This is what the login screen calls. It replaced a flow in which the browser
-    signed in as a service account and asked ``POST /users/`` for the link —
-    which answered with the link itself, so anyone could sign in as anyone.
-    Here the link only ever travels by email.
+    This is what the login screen calls. The link only ever travels by email:
+    whoever holds it can sign in as the account's owner.
     """
 
     #: Public: the person signing in has no session yet.
@@ -190,9 +182,7 @@ class UserListCreateView(AgariPermissionMixin, APIView):
     agari_permissions = {"GET": "system_admin_access", "POST": "create_user"}
 
     def get(self, request: Request) -> Response:
-        queryset = User.objects.filter(is_service_account=False).prefetch_related(
-            "groups", "organisation_memberships"
-        )
+        queryset = User.objects.prefetch_related("groups", "organisation_memberships")
         search = request.GET.get("search")
         if search:
             from django.db.models import Q

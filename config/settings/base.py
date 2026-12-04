@@ -313,58 +313,6 @@ KEYCLOAK_TRUSTED_CLIENT_IDS = env.list(
     default=[KEYCLOAK_CLIENT_ID] if KEYCLOAK_CLIENT_ID else [],
 )
 
-#: ``grant_type=client_credentials`` (machine sign-in as a service account). Off
-#: by default: no deployed client needs it, and with it on, any caller holding a
-#: client id could act as that client. When on, a client must present its own
-#: secret from ``KEYCLOAK_CLIENT_SECRETS``; trusted/public client ids never skip
-#: that check for this grant.
-KEYCLOAK_CLIENT_CREDENTIALS_ENABLED = env.bool("KEYCLOAK_CLIENT_CREDENTIALS_ENABLED", default=False)
-
-#: Role every service account (what ``client_credentials`` signs in as) is
-#: granted. The role is a normal registry role, so its permissions come from
-#: ``apps.core.permissions`` like any other; keep the default in step with
-#: ``apps.core.enums.Role.SERVICE_ACCOUNT``.
-KEYCLOAK_SERVICE_ACCOUNT_ROLE = env(
-    "KEYCLOAK_SERVICE_ACCOUNT_ROLE", default="agari-service-account"
-)
-
-
-def _parse_service_account_roles(raw: str) -> dict[str, list[str]]:
-    """``{client_id: [role_key, ...]}`` from JSON or ``client=role`` pairs.
-
-    Values are stripped: ``song=score-reader, score=report-reader`` in a
-    ``.env`` file must not create a client called ``" score"``.
-    """
-    raw = raw.strip()
-    if not raw:
-        return {}
-    if raw.startswith("{"):
-        parsed = json.loads(raw)
-        if not isinstance(parsed, dict):
-            raise ValueError("KEYCLOAK_SERVICE_ACCOUNT_ROLES must be a JSON object")
-        return {
-            str(client_id).strip(): [
-                str(role).strip() for role in (roles if isinstance(roles, list) else [roles])
-            ]
-            for client_id, roles in parsed.items()
-        }
-    try:
-        return {
-            client_id.strip(): [role.strip()]
-            for client_id, role in (pair.split("=", 1) for pair in raw.split(",") if pair.strip())
-        }
-    except ValueError as exc:
-        raise ValueError(
-            "KEYCLOAK_SERVICE_ACCOUNT_ROLES must be JSON "
-            '({"client": ["role"]}) or \'client=role,client2=role2\''
-        ) from exc
-
-
-#: Per-client override of :setting:`KEYCLOAK_SERVICE_ACCOUNT_ROLE`.
-KEYCLOAK_SERVICE_ACCOUNT_ROLES = _parse_service_account_roles(
-    env("KEYCLOAK_SERVICE_ACCOUNT_ROLES", default="")
-)
-
 # ---------------------------------------------------------------------------
 # Django REST Framework
 # ---------------------------------------------------------------------------

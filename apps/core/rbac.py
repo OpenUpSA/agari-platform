@@ -24,9 +24,7 @@ Evaluation order:
 2. ``view_project_submissions`` on a ``public`` project -> grant to any
    authenticated user (implicit viewer).
 3. **Global roles** -> a global role held through Django group membership grants
-   site-wide. This step is what makes a
-   global registry role (``agari-service-account``) effective without an
-   organisation or project to scope it to. Scoped roles
+   site-wide, without an organisation or project to scope it to. Scoped roles
    (``agari-org-*`` / ``attr-project-*``) are never granted this way — their
    backing group is only a projection of the membership rows below.
 4. Organisation roles -> the user must be a member of the *resource's*
