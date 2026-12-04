@@ -133,6 +133,20 @@ def user_sees_drafts(project: Project, user: Any) -> bool:
     return is_project_member(project, user) or is_org_manager(project.organisation, user)
 
 
+def visible_isolates(submission: Submission, user: Any):
+    """The isolates of ``submission`` that ``user`` may read.
+
+    People who see drafts see every isolate; everybody else sees published
+    isolates of published submissions only.
+    """
+    queryset = Isolate.objects.filter(submission_id=submission.pk)
+    if user_sees_drafts(submission.project, user):
+        return queryset
+    if submission.status != SubmissionStatus.PUBLISHED:
+        return queryset.none()
+    return queryset.filter(status=IsolateStatus.PUBLISHED)
+
+
 def can_manage_submission(submission: Submission, user: Any) -> bool:
     """Who may destroy or unpublish a submission's row.
 
@@ -160,7 +174,9 @@ def can_manage_submission(submission: Submission, user: Any) -> bool:
 def list_submissions(project: Project, *, include_drafts: bool):
     queryset = Submission.objects.for_project(project).with_counts()
     if not include_drafts:
-        queryset = queryset.exclude(status=SubmissionStatus.DRAFT)
+        # Anything short of published (draft, validating, validated, error,
+        # finalised) is internal to the people who run the project.
+        queryset = queryset.filter(status=SubmissionStatus.PUBLISHED)
     return list(queryset)
 
 

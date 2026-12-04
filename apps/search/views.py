@@ -8,7 +8,9 @@ widen their own visibility. The legacy handler did the same, with
 :func:`apps.core.rbac.accessible_project_ids`.
 
 Everything else (``highlight``, ``sort``, ``from``, ``size``, ``aggs``) is the
-caller's business and passes through untouched.
+caller's business and passes through untouched, once
+:func:`validate_client_query` has refused the features that would read past the
+filter (``global`` aggregations, scripts, suggesters, terms lookups, ...).
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
-from apps.core.rbac import accessible_project_ids
+from apps.core.enums import IsolateStatus
+from apps.core.rbac import accessible_project_ids, draft_project_ids
 from apps.submissions.models import Isolate
 
 from .backend import SearchUnavailable, get_backend
@@ -35,6 +38,8 @@ logger = logging.getLogger(__name__)
 #: Visibility values that are readable without a project role.
 OPEN_VISIBILITIES = ["public", "semi-private"]
 
+PUBLISHED = IsolateStatus.PUBLISHED.value
+
 DEFAULT_BATCH_SIZE = 500
 MAX_BATCH_SIZE = 2000
 
@@ -42,19 +47,171 @@ MAX_BATCH_SIZE = 2000
 def access_filter(user) -> dict[str, Any]:
     """The filter appended to every search query.
 
-    Fails closed for an anonymous caller: they see the open visibilities only,
-    exactly like a signed-in user with no project roles.
+    A document is admitted when either holds:
+
+    * it belongs to a project whose unpublished data the caller may see (its
+      members, and its organisation's owners and admins) — every status;
+    * it is **published** and belongs to a project the caller may see (an
+      organisation-wide role) or to a public/semi-private project.
+
+    Fails closed for an anonymous caller: published documents of the open
+    visibilities only, exactly like a signed-in user with no project roles.
     """
     project_ids = accessible_project_ids(user) if user is not None else []
-    open_terms = {"terms": {"visibility": OPEN_VISIBILITIES}}
-    if not project_ids:
-        return open_terms
+    draft_ids = draft_project_ids(user) if user is not None else []
+
+    readable: dict[str, Any] = {"terms": {"visibility": OPEN_VISIBILITIES}}
+    if project_ids:
+        readable = {
+            "bool": {
+                "should": [{"terms": {"project_id": project_ids}}, readable],
+                "minimum_should_match": 1,
+            }
+        }
+    published = {"bool": {"filter": [{"term": {"status": PUBLISHED}}, readable]}}
+    if not draft_ids:
+        return published
     return {
         "bool": {
-            "should": [{"terms": {"project_id": project_ids}}, open_terms],
+            "should": [{"terms": {"project_id": draft_ids}}, published],
             "minimum_should_match": 1,
         }
     }
+
+
+# ---------------------------------------------------------------------------
+# What a client query may contain
+# ---------------------------------------------------------------------------
+#: The search endpoint is a pass-through, but the access filter only narrows
+#: the ``query``. Elasticsearch features that look past the query (a ``global``
+#: aggregation, ``min_doc_count: 0`` term buckets, suggesters, terms lookups,
+#: scripts) would read around it, so the body is checked against what the SPA
+#: actually sends and anything else is refused with a 400.
+ALLOWED_TOP_LEVEL_KEYS = frozenset(
+    {
+        "query",
+        "aggs",
+        "aggregations",
+        "size",
+        "from",
+        "sort",
+        "_source",
+        "track_total_hits",
+        "highlight",
+        "search_after",
+        "post_filter",
+        "collapse",
+        "timeout",
+        "track_scores",
+        "min_score",
+    }
+)
+
+#: Aggregation types that only ever see documents matched by the query.
+ALLOWED_AGGREGATIONS = frozenset(
+    {
+        "terms",
+        "multi_terms",
+        "filter",
+        "filters",
+        "composite",
+        "date_histogram",
+        "histogram",
+        "range",
+        "date_range",
+        "missing",
+        "nested",
+        "reverse_nested",
+        "stats",
+        "extended_stats",
+        "min",
+        "max",
+        "avg",
+        "sum",
+        "value_count",
+        "cardinality",
+        "percentiles",
+        "top_hits",
+        "geohash_grid",
+        "geotile_grid",
+        "geo_bounds",
+        "geo_centroid",
+    }
+)
+
+_AGGREGATION_META_KEYS = frozenset({"aggs", "aggregations", "meta"})
+
+#: Keys refused anywhere in the body: scripts, and queries that read documents
+#: by id from any index (``more_like_this``, ``percolate``).
+FORBIDDEN_KEYS = frozenset(
+    {
+        "script",
+        "scripts",
+        "_script",
+        "script_fields",
+        "script_score",
+        "runtime_mappings",
+        "more_like_this",
+        "percolate",
+        "global",
+        "suggest",
+    }
+)
+
+
+class QueryNotAllowed(ValueError):
+    """A client query uses a feature that would bypass the access filter."""
+
+
+def _check_keys(value: Any, path: str = "") -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in FORBIDDEN_KEYS:
+                raise QueryNotAllowed(f"'{key}' is not allowed in a search ({path or 'body'}).")
+            # A terms lookup ({"terms": {"field": {"index": ..., "id": ...}}})
+            # fetches the values from another document.
+            if key == "terms" and isinstance(item, dict):
+                for sub in item.values():
+                    if isinstance(sub, dict) and ("index" in sub or "id" in sub):
+                        raise QueryNotAllowed("Terms lookups are not allowed in a search.")
+            _check_keys(item, f"{path}.{key}" if path else key)
+    elif isinstance(value, list):
+        for item in value:
+            _check_keys(item, path)
+
+
+def _check_aggregations(aggs: Any, path: str) -> None:
+    if not isinstance(aggs, dict):
+        raise QueryNotAllowed(f"'{path}' must be an object.")
+    for name, node in aggs.items():
+        where = f"{path}.{name}"
+        if not isinstance(node, dict):
+            raise QueryNotAllowed(f"Aggregation '{where}' must be an object.")
+        types = [key for key in node if key not in _AGGREGATION_META_KEYS]
+        for agg_type in types:
+            if agg_type not in ALLOWED_AGGREGATIONS:
+                raise QueryNotAllowed(f"Aggregation type '{agg_type}' is not allowed ({where}).")
+            body = node[agg_type]
+            if (
+                agg_type in {"terms", "multi_terms"}
+                and isinstance(body, dict)
+                and body.get("min_doc_count") in (0, "0")
+            ):
+                raise QueryNotAllowed(f"'min_doc_count: 0' is not allowed ({where}).")
+        for sub_key in ("aggs", "aggregations"):
+            if sub_key in node:
+                _check_aggregations(node[sub_key], f"{where}.{sub_key}")
+
+
+def validate_client_query(data: dict[str, Any]) -> None:
+    """Raise :class:`QueryNotAllowed` when ``data`` could read past the filter."""
+    unknown = sorted(set(data) - ALLOWED_TOP_LEVEL_KEYS)
+    if unknown:
+        raise QueryNotAllowed(f"Unsupported search option(s): {', '.join(unknown)}.")
+    _check_keys(data)
+    for key in ("aggs", "aggregations"):
+        if key in data:
+            _check_aggregations(data[key], key)
 
 
 def _drop_keys(value: Any, unwanted: str) -> Any:
@@ -131,6 +288,10 @@ class SearchView(AgariPermissionMixin, APIView):
 
         if not isinstance(data, dict):
             return Response({"error": "Invalid query body"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            validate_client_query(data)
+        except QueryNotAllowed as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             body = apply_access_filter(data, request.user)

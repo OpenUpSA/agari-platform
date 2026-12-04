@@ -19,7 +19,7 @@ from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import ProjectRole
-from apps.core.rbac import PermissionEngine
+from apps.core.rbac import PermissionEngine, accessible_project_ids
 from apps.core.utils import first_error_message
 from apps.pathogens.models import Pathogen
 
@@ -44,17 +44,19 @@ def _project_queryset():
 def visible_projects(user: Any):
     """The projects ``user`` is allowed to list.
 
-    Mirrors the legacy ``WHERE`` clause: public and semi-private projects are
-    always visible; private projects are visible only inside the caller's
-    organisation. Anonymous callers see the two public visibilities.
+    Public and semi-private projects are always visible. A private project is
+    visible to its members and to people holding a full role (owner, admin,
+    contributor, viewer) in its organisation — see
+    ``apps.core.rbac.accessible_project_ids``. An ``org-partial`` membership
+    (added when someone accepts a project invite) and a stale
+    ``primary_organisation`` grant no other project. Anonymous callers see the
+    two open visibilities.
     """
     queryset = _project_queryset()
-    if getattr(user, "is_authenticated", False) and user.organisation_ids():
-        return queryset.filter(
-            Q(privacy__in=["public", "semi-private"])
-            | Q(organisation_id__in=user.organisation_ids())
-        )
-    return queryset.filter(privacy__in=["public", "semi-private"])
+    open_projects = Q(privacy__in=["public", "semi-private"])
+    if getattr(user, "is_authenticated", False):
+        return queryset.filter(open_projects | Q(pk__in=accessible_project_ids(user)))
+    return queryset.filter(open_projects)
 
 
 class ProjectListCreateView(AgariPermissionMixin, APIView):

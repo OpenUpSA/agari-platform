@@ -46,6 +46,7 @@ from .enums import (
     ORG_IDENTIFIER_TO_MEMBERSHIP,
     ORG_ROLE_KEYS,
     PROJECT_ROLE_KEYS,
+    OrgRole,
     Privacy,
     ProjectRole,
     Role,
@@ -274,51 +275,99 @@ def user_attributes(user: Any) -> dict[str, list[str]]:
     }
 
 
+def _live_project_member_ids(user: Any) -> set[str]:
+    ProjectMembership = apps.get_model("projects", "ProjectMembership")  # noqa: N806
+    return {
+        str(pk)
+        for pk in ProjectMembership.objects.filter(user=user, deleted_at__isnull=True).values_list(
+            "project_id", flat=True
+        )
+    }
+
+
+def _projects_of_organisations(organisation_ids: list[Any]) -> set[str]:
+    if not organisation_ids:
+        return set()
+    Project = apps.get_model("projects", "Project")  # noqa: N806
+    return {
+        str(pk)
+        for pk in Project.objects.filter(
+            organisation_id__in=organisation_ids, deleted_at__isnull=True
+        ).values_list("pk", flat=True)
+    }
+
+
+def _organisation_ids_with_roles(user: Any, roles: list[str] | None) -> list[Any]:
+    """Live memberships only, optionally limited to ``roles``.
+
+    ``primary_organisation`` is deliberately not consulted: it is set when a
+    person first joins and is never cleared, so it outlives the membership.
+    """
+    OrganisationMembership = apps.get_model(  # noqa: N806
+        "organisations", "OrganisationMembership"
+    )
+    rows = OrganisationMembership.objects.filter(user=user, deleted_at__isnull=True)
+    if roles is not None:
+        rows = rows.filter(role__in=roles)
+    return list(rows.values_list("organisation_id", flat=True))
+
+
+def _all_project_ids() -> list[str]:
+    Project = apps.get_model("projects", "Project")  # noqa: N806
+    return [
+        str(pk)
+        for pk in Project.objects.filter(deleted_at__isnull=True)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    ]
+
+
+#: Organisation roles that see every project their organisation owns.
+#: ``org-partial`` is missing on purpose: it is the membership a project invite
+#: adds so the organisation shows in the person's profile, and it grants only
+#: the projects they were invited to.
+ORG_WIDE_VISIBILITY_ROLES: tuple[str, ...] = (
+    OrgRole.OWNER,
+    OrgRole.ADMIN,
+    OrgRole.CONTRIBUTOR,
+    OrgRole.VIEWER,
+)
+
+
 def accessible_project_ids(user: Any) -> list[str]:
     """Projects ``user`` may see, as strings.
 
     The union of two sets:
 
     * projects the user is a member of, whatever their role;
-    * projects belonging to an organisation the user is a member of — which is
-      how an ``org-viewer`` sees everything their organisation owns.
+    * projects belonging to an organisation where the user holds a full
+      organisation role (owner, admin, contributor, viewer) — which is how an
+      ``org-viewer`` sees everything their organisation owns. A partial member
+      sees only the projects they belong to.
 
-    A system administrator sees every project. Used by the search access filter,
-    where an incomplete list means data leaks, so it is deliberately generous.
+    A system administrator sees every project. Used by the search access filter
+    and the download endpoints.
     """
     if not getattr(user, "is_authenticated", False):
         return []
-
     if getattr(user, "is_system_admin", False):
-        Project = apps.get_model("projects", "Project")  # noqa: N806
-        return [
-            str(pk)
-            for pk in Project.objects.filter(deleted_at__isnull=True)
-            .order_by("pk")
-            .values_list("pk", flat=True)
-        ]
+        return _all_project_ids()
+    org_ids = _organisation_ids_with_roles(user, list(ORG_WIDE_VISIBILITY_ROLES))
+    return sorted(_live_project_member_ids(user) | _projects_of_organisations(org_ids))
 
-    ProjectMembership = apps.get_model("projects", "ProjectMembership")  # noqa: N806
-    Project = apps.get_model("projects", "Project")  # noqa: N806
 
-    direct = ProjectMembership.objects.filter(user=user, deleted_at__isnull=True).values_list(
-        "project_id", flat=True
-    )
+def draft_project_ids(user: Any) -> list[str]:
+    """Projects whose unpublished data ``user`` may see.
 
-    organisation_ids = list(
-        apps.get_model("organisations", "OrganisationMembership")  # noqa: N806
-        .objects.filter(user=user, deleted_at__isnull=True)
-        .values_list("organisation_id", flat=True)
-    )
-    via_organisation = (
-        Project.objects.filter(
-            organisation_id__in=organisation_ids, deleted_at__isnull=True
-        ).values_list("pk", flat=True)
-        if organisation_ids
-        else []
-    )
-
-    return sorted({str(pk) for pk in list(direct) + list(via_organisation)})
+    The people who run a project: its members, and the owners and admins of its
+    organisation (see ``apps.submissions.services.user_sees_drafts``).
+    """
+    if not getattr(user, "is_authenticated", False):
+        return []
+    if getattr(user, "is_system_admin", False):
+        return _all_project_ids()
+    org_ids = _organisation_ids_with_roles(user, [OrgRole.OWNER, OrgRole.ADMIN])
+    return sorted(_live_project_member_ids(user) | _projects_of_organisations(org_ids))
 
 
 # ---------------------------------------------------------------------------

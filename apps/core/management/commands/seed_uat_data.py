@@ -24,8 +24,8 @@ TE-INV           NOT created — the guide wants a fresh invitee mailbox
 ================  =========================================================
 
 Org-partial is the role for project-scoped collaborators: it grants nothing
-(``Role.from_org_role`` maps it to None) but makes them members of the org so
-``visible_projects`` shows them the org's private Project A.
+(``Role.from_org_role`` maps it to None) and shows no project by itself — they
+see private Project A through their project membership.
 
 Steps: 1a accounts + orgs, 1b projects + memberships, 1c
 submissions/isolates/files + search indexing (all in this file).

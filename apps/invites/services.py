@@ -111,8 +111,15 @@ def _acceptance_link(redirect_uri: str, path: str, token: str, user_id) -> str:
     return f"{_redirect_base(redirect_uri)}{path}?userid={user_id}&token={token}"
 
 
-def send_invitation(invitation: Invitation, *, subject: str, template: str, link: str) -> bool:
-    """Email ``invitation`` to its invitee."""
+def send_invitation(
+    invitation: Invitation,
+    *,
+    subject: str,
+    template: str,
+    link: str,
+    to: list[str] | None = None,
+) -> bool:
+    """Email ``invitation`` to its invitee (or to ``to``, when given)."""
     return send_template_mail(
         subject=subject,
         template=template,
@@ -128,7 +135,7 @@ def send_invitation(invitation: Invitation, *, subject: str, template: str, link
             "user": invitation.user,
             "button_label": "Accept invitation",
         },
-        to=[invitation.email or (invitation.user.email if invitation.user else "")],
+        to=to or [invitation.email or (invitation.user.email if invitation.user else "")],
     )
 
 
@@ -437,7 +444,13 @@ def issue_email_change(
     new_email: str,
     redirect_uri: str | None,
 ) -> tuple[Any, int]:
-    """``PUT /users/email-change`` — confirm a change of address."""
+    """``PUT /users/email`` — confirm a change of address.
+
+    The link goes to the **new** address: following it proves the person owns
+    that mailbox. Mailing it to the current address only proved they own the
+    account, so anyone could attach an address they do not control (a new
+    colleague's, say) and collect the invitations later sent to it.
+    """
     new_email = (new_email or "").strip().lower()
     if User.all_objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
         return {"error": "A user with that email already exists."}, BAD_REQUEST
@@ -455,6 +468,7 @@ def issue_email_change(
         subject="Confirm your new email for AGARI",
         template="change_email",
         link=link,
+        to=[new_email],
     ):
         return {"error": "Failed to send confirmation email"}, SERVER_ERROR
 
