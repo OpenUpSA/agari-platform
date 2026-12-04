@@ -487,21 +487,27 @@ if SENDGRID_API_KEY:
             },
         }
     }
+MAILER_BACKEND = env("EMAIL_BACKEND")
+if MAILER_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
+    MAILER_OPTIONS = {
+        "host": env("EMAIL_HOST"),
+        "port": env("EMAIL_PORT"),
+        "use_tls": env("EMAIL_USE_TLS"),
+        "use_ssl": env("EMAIL_USE_SSL"),
+    }
+    if env("EMAIL_HOST_USER", default=""):
+        MAILER_OPTIONS["username"] = env("EMAIL_HOST_USER")
+        MAILER_OPTIONS["password"] = env("EMAIL_HOST_PASSWORD", default="")
+    EMAIL_SETTINGS_MAILER = {"BACKEND": MAILER_BACKEND, "OPTIONS": MAILER_OPTIONS}
 else:
-    MAILER_BACKEND = env("EMAIL_BACKEND")
-    if MAILER_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
-        MAILER_OPTIONS = {
-            "host": env("EMAIL_HOST"),
-            "port": env("EMAIL_PORT"),
-            "use_tls": env("EMAIL_USE_TLS"),
-            "use_ssl": env("EMAIL_USE_SSL"),
-        }
-        if env("EMAIL_HOST_USER", default=""):
-            MAILER_OPTIONS["username"] = env("EMAIL_HOST_USER")
-            MAILER_OPTIONS["password"] = env("EMAIL_HOST_PASSWORD", default="")
-        MAILERS = {"default": {"BACKEND": MAILER_BACKEND, "OPTIONS": MAILER_OPTIONS}}
-    else:
-        MAILERS = {"default": {"BACKEND": MAILER_BACKEND}}
+    EMAIL_SETTINGS_MAILER = {"BACKEND": MAILER_BACKEND}
+
+if not SENDGRID_API_KEY:
+    MAILERS = {"default": EMAIL_SETTINGS_MAILER}
+
+MAIL_CATCH_DOMAINS = [d.lower().lstrip("@") for d in env_list("MAIL_CATCH_DOMAINS")]
+if MAIL_CATCH_DOMAINS:
+    MAILERS["catcher"] = EMAIL_SETTINGS_MAILER
 
 # Django's ``mail.E001`` is an *error* when a development backend is configured
 # with ``DEBUG=False``, which would fail ``manage.py check`` — and therefore the
