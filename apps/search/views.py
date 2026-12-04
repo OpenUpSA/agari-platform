@@ -27,7 +27,7 @@ from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import IsolateStatus
-from apps.core.rbac import accessible_project_ids, draft_project_ids
+from apps.core.rbac import accessible_project_ids, draft_project_ids, own_draft_submission_ids
 from apps.submissions.models import Isolate
 
 from .backend import SearchUnavailable, get_backend
@@ -53,6 +53,8 @@ def access_filter(user, *, rows: bool = True) -> dict[str, Any]:
 
     * it belongs to a project whose unpublished data the caller may see in full
       (its admins, and its organisation's owners and admins) — every status;
+    * it belongs to an unpublished submission the caller created and may still
+      upload to (a contributor's own draft);
     * it is **published** and belongs to a project the caller may see (a
       member, or an organisation-wide role) or to a public project — or, when
       the query returns no rows (``rows=False``: counts and charts only), to a
@@ -64,6 +66,7 @@ def access_filter(user, *, rows: bool = True) -> dict[str, Any]:
     """
     project_ids = accessible_project_ids(user) if user is not None else []
     draft_ids = draft_project_ids(user) if user is not None else []
+    own_drafts = own_draft_submission_ids(user) if user is not None else []
 
     visibilities = OPEN_VISIBILITIES if not rows else ROW_VISIBILITIES
     readable: dict[str, Any] = {"terms": {"visibility": visibilities}}
@@ -75,14 +78,14 @@ def access_filter(user, *, rows: bool = True) -> dict[str, Any]:
             }
         }
     published = {"bool": {"filter": [{"term": {"status": PUBLISHED}}, readable]}}
-    if not draft_ids:
+    should: list[dict[str, Any]] = []
+    if draft_ids:
+        should.append({"terms": {"project_id": draft_ids}})
+    if own_drafts:
+        should.append({"terms": {"submission_id": own_drafts}})
+    if not should:
         return published
-    return {
-        "bool": {
-            "should": [{"terms": {"project_id": draft_ids}}, published],
-            "minimum_should_match": 1,
-        }
-    }
+    return {"bool": {"should": [*should, published], "minimum_should_match": 1}}
 
 
 def _has_top_hits(aggs: Any) -> bool:

@@ -50,6 +50,7 @@ from .enums import (
     Privacy,
     ProjectRole,
     Role,
+    SubmissionStatus,
 )
 from .permissions import (
     PERMISSIONS,
@@ -361,8 +362,8 @@ def draft_project_ids(user: Any) -> list[str]:
 
     The project's admins and its organisation's owners and admins (RBAC
     matrix: "View sample data from all drafts"); see
-    ``apps.submissions.services.sees_all_drafts``. Contributors reach their own
-    drafts through the submission endpoints, not search.
+    ``apps.submissions.services.sees_all_drafts``. Contributors' own drafts are
+    :func:`own_draft_submission_ids`.
     """
     if not getattr(user, "is_authenticated", False):
         return []
@@ -377,6 +378,36 @@ def draft_project_ids(user: Any) -> list[str]:
     }
     org_ids = _organisation_ids_with_roles(user, [OrgRole.OWNER, OrgRole.ADMIN])
     return sorted(administered | _projects_of_organisations(org_ids))
+
+
+def own_draft_submission_ids(user: Any) -> list[str]:
+    """Unpublished submissions ``user`` created and may still work on.
+
+    The contributor's half of the drafts rule (RBAC matrix: contributors see
+    their own drafts): the submission page reads a draft's isolates through
+    search, so the search filter admits these alongside
+    :func:`draft_project_ids`. A creator who can no longer upload to the
+    project (say, downgraded to viewer) is left out, as in
+    ``apps.submissions.services.owns_submission``.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return []
+    from apps.submissions.services import may_upload  # noqa: PLC0415 - avoids an import cycle
+
+    Submission = apps.get_model("submissions", "Submission")  # noqa: N806
+    drafts = (
+        Submission.objects.filter(user_id=user.pk)
+        .exclude(status=SubmissionStatus.PUBLISHED)
+        .select_related("project")
+    )
+    allowed: dict[Any, bool] = {}
+    ids: list[str] = []
+    for submission in drafts:
+        if submission.project_id not in allowed:
+            allowed[submission.project_id] = may_upload(submission.project, user)
+        if allowed[submission.project_id]:
+            ids.append(str(submission.pk))
+    return sorted(ids)
 
 
 # ---------------------------------------------------------------------------
