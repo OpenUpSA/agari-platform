@@ -14,6 +14,7 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -50,6 +51,7 @@ __all__ = [
     "issue_project_invite",
     "notify_access_toggled",
     "send_invitation",
+    "send_sign_in_link",
 ]
 
 #: The legacy magic-link code hard-coded this and ignored its own parameter.
@@ -72,9 +74,43 @@ class SignInNotAllowed(Exception):
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+def _origin(url: str | None) -> str:
+    """``scheme://host[:port]`` of ``url``, lower-cased; ``""`` if it has none."""
+    parts = urlsplit((url or "").strip())
+    if not parts.scheme or not parts.netloc:
+        return ""
+    return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
+
+
+def _allowed_redirect_origins() -> set[str]:
+    """Origins an emailed link may point at: our own SPA and API, nothing else."""
+    candidates = [
+        settings.FRONTEND_URL,
+        settings.SITE_URL,
+        *getattr(settings, "CORS_ALLOWED_ORIGINS", []),
+        *getattr(settings, "CSRF_TRUSTED_ORIGINS", []),
+    ]
+    return {origin for origin in map(_origin, candidates) if origin}
+
+
 def _redirect_base(redirect_uri: str | None) -> str:
-    """The SPA origin that acceptance links point back at."""
-    return (redirect_uri or settings.FRONTEND_URL or settings.SITE_URL or "").rstrip("/")
+    """The SPA origin that acceptance links point back at.
+
+    ``redirect_uri`` comes from the caller, and the link it builds carries a
+    one-time token that signs the recipient in. A link pointing at a foreign
+    host would hand that token to whoever runs the host, so anything outside
+    :func:`_allowed_redirect_origins` is replaced by the configured frontend.
+    """
+    default = (settings.FRONTEND_URL or settings.SITE_URL or "").rstrip("/")
+    if not redirect_uri:
+        return default
+    if _origin(redirect_uri) in _allowed_redirect_origins():
+        return redirect_uri.rstrip("/")
+    logger.warning(
+        "invites.redirect_uri_rejected origin=%s; using the configured frontend instead",
+        _origin(redirect_uri) or "<none>",
+    )
+    return default
 
 
 def _acceptance_link(redirect_uri: str, path: str, token: str, user_id) -> str:
@@ -215,7 +251,6 @@ def issue_project_invite(
         "message": "Invitation email sent successfully",
         "invitation_id": str(invitation.pk),
         "expires_at": invitation.expires_at,
-        "link": link,
     }, status.HTTP_200_OK
 
 
@@ -269,7 +304,6 @@ def issue_organisation_invite(
         "message": "Invitation email sent successfully",
         "invitation_id": str(invitation.pk),
         "expires_at": invitation.expires_at,
-        "link": link,
     }, status.HTTP_200_OK
 
 
@@ -341,7 +375,12 @@ def issue_login_link(
     expiration_seconds: int = _LOGIN_LINK_TTL_SECONDS,
     send_email: bool = True,
 ) -> tuple[Any, int]:
-    """``POST /users/`` and ``GET /magic-link``."""
+    """``POST /users/`` — create the account if needed and (optionally) mail a link.
+
+    The link is only ever delivered by email. It is never part of the response:
+    whoever holds it can sign in as the address's owner, and the caller is an
+    administrator acting on someone else's account.
+    """
     try:
         login_link = create_login_link(
             email=email,
@@ -374,8 +413,45 @@ def issue_login_link(
         "message": message,
         "email": email,
         "user_id": login_link.user_id,
-        "link": login_link.link,
     }, status.HTTP_200_OK
+
+
+def send_sign_in_link(*, email: str) -> tuple[Any, int]:
+    """``POST /users/sign-in-link`` — the login screen's "email me a link".
+
+    Public, so it is deliberately narrow:
+
+    * it only signs in accounts that already exist and are active (no account
+      is created, unlike :func:`create_login_link` on its own);
+    * the link points at the configured frontend, never at a caller-supplied
+      ``redirect_uri``;
+    * the link is emailed and never returned.
+
+    An unknown address answers 404 with the same body as ``POST /info/userid``,
+    which already tells anyone whether an address has an account; the login
+    screen uses that to say "ask your administrator for an invitation".
+    """
+    email = (email or "").strip().lower()
+    not_found = {"error": f'User with email "{email}" not found'}, NOT_FOUND
+    user = User.all_objects.filter(email__iexact=email).first()
+    if user is None or user.is_service_account or not user.is_active or user.deleted_at is not None:
+        return not_found
+
+    try:
+        login_link = create_login_link(email=user.email, redirect_uri=None)
+    except SignInNotAllowed:
+        return not_found
+
+    invitation = Invitation.find_by_token(login_link.token, invitation_type=InvitationType.LOGIN)
+    if not send_invitation(
+        invitation,
+        subject="Your AGARI sign-in link",
+        template="magic_link",
+        link=login_link.link,
+    ):
+        return {"error": "Failed to send the sign-in link."}, SERVER_ERROR
+
+    return {"message": "Magic link sent successfully", "email": email}, status.HTTP_200_OK
 
 
 def issue_email_change(
@@ -409,5 +485,4 @@ def issue_email_change(
         "message": "Confirmation email sent successfully",
         "user_id": str(user.pk),
         "new_email": new_email,
-        "link": link,
     }, status.HTTP_200_OK

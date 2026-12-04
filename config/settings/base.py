@@ -313,6 +313,13 @@ KEYCLOAK_TRUSTED_CLIENT_IDS = env.list(
     default=[KEYCLOAK_CLIENT_ID] if KEYCLOAK_CLIENT_ID else [],
 )
 
+#: ``grant_type=client_credentials`` (machine sign-in as a service account). Off
+#: by default: no deployed client needs it, and with it on, any caller holding a
+#: client id could act as that client. When on, a client must present its own
+#: secret from ``KEYCLOAK_CLIENT_SECRETS``; trusted/public client ids never skip
+#: that check for this grant.
+KEYCLOAK_CLIENT_CREDENTIALS_ENABLED = env.bool("KEYCLOAK_CLIENT_CREDENTIALS_ENABLED", default=False)
+
 #: Role every service account (what ``client_credentials`` signs in as) is
 #: granted. The role is a normal registry role, so its permissions come from
 #: ``apps.core.permissions`` like any other; keep the default in step with
@@ -385,6 +392,12 @@ REST_FRAMEWORK = {
     "DATE_FORMAT": "%Y-%m-%d",
     "COERCE_DECIMAL_TO_STRING": False,
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
+    # Only views that name a scope are throttled (see apps.accounts.throttles).
+    "DEFAULT_THROTTLE_RATES": {
+        # Sign-in link requests, counted per email address (not per IP: behind
+        # the ingress every request can share one address).
+        "sign_in_link": env("AGARI_SIGN_IN_LINK_RATE", default="10/hour"),
+    },
 }
 
 SPECTACULAR_SETTINGS = {

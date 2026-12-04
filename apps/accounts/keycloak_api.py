@@ -19,7 +19,9 @@ Endpoint                 Notes
 
 ``client_credentials`` signs in as a *service account*, so the token carries a
 ``sub`` and the API can authorise it — see
-:mod:`apps.accounts.service_accounts`. ``authorization_code`` is the magic-link
+:mod:`apps.accounts.service_accounts`. It is off unless
+``KEYCLOAK_CLIENT_CREDENTIALS_ENABLED`` is set, and then needs the client's own
+secret. ``authorization_code`` is the magic-link
 callback the SPA implements: the ``code`` it posts is the one-time sign-in token
 from the emailed link, exchanged here for a session.
 
@@ -37,6 +39,7 @@ from typing import Any
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.http import Http404
+from django.utils.crypto import constant_time_compare
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -260,11 +263,30 @@ class TokenView(AgariPermissionMixin, APIView):
         authorise (Keycloak has the same rule: the grant authenticates the
         client's *service account*).
         """
+        if not settings.KEYCLOAK_CLIENT_CREDENTIALS_ENABLED:
+            return Response(
+                {
+                    "error": "unsupported_grant_type",
+                    "error_description": "client_credentials is not enabled",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         client_id = request.data.get("client_id", "")
         if not client_id:
             return Response(
                 {"error": "invalid_client", "error_description": "client_id is required"},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        # A machine token acts with the service account's roles, so the client
+        # must prove it is that client: its *own* secret, compared in constant
+        # time. Being a trusted or public client id is not proof of anything —
+        # those ids are compiled into the SPA.
+        expected = settings.KEYCLOAK_CLIENT_SECRETS.get(client_id, "")
+        presented = str(request.data.get("client_secret") or "")
+        if not expected or not presented or not constant_time_compare(presented, expected):
+            return Response(
+                {"error": "invalid_client", "error_description": "Invalid client credentials"},
+                status=status.HTTP_401_UNAUTHORIZED,
             )
         try:
             user = resolve_service_account(client_id)
@@ -416,10 +438,12 @@ class CertsView(AgariPermissionMixin, APIView):
 class MagicLinkView(AgariPermissionMixin, APIView):
     """``GET /magic-link`` — replaces the Keycloak magic-link extension.
 
-    Admin-only: it mints a single-use sign-in URL for an arbitrary email address.
+    System-administrator only: it answers with a working single-use sign-in URL
+    for an arbitrary address, i.e. it lets the caller become that user. Nobody
+    short of a system administrator (who can already do anything) may hold that.
     """
 
-    agari_permission = "create_user"
+    agari_permission = "system_admin_access"
 
     def get(self, request: Request) -> Response:
         email = request.GET.get("email")

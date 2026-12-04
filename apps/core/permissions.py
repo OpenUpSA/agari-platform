@@ -9,8 +9,9 @@ An empty role list means "no roles required", i.e. the permission is held by
 anonymous callers as well (see ``view_pathogens`` / ``view_projects``).
 
 One role is a platform addition: ``agari-service-account``, which a
-``client_credentials`` token holds and which exists so a machine client can mint
-a sign-in link (``create_user``) without being an administrator.
+``client_credentials`` token holds. It grants nothing by default: it used to
+hold ``create_user`` so the SPA could mint sign-in links through a service
+account, which let anyone with the SPA's public client id sign in as anyone.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ PERMISSIONS: Mapping[str, tuple[Role, ...]] = MappingProxyType(
         # System admin
         "system_admin_access": (Role.SYSTEM_ADMIN,),
         # User management
-        "create_user": (Role.SYSTEM_ADMIN, Role.ORG_OWNER, Role.ORG_ADMIN, Role.SERVICE_ACCOUNT),
+        "create_user": (Role.SYSTEM_ADMIN, Role.ORG_OWNER, Role.ORG_ADMIN),
         "manage_users": (Role.SYSTEM_ADMIN, Role.ORG_OWNER, Role.ORG_ADMIN),
         "view_users": (Role.SYSTEM_ADMIN, Role.ORG_OWNER, Role.ORG_ADMIN),
         # Organisation management

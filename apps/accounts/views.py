@@ -27,6 +27,7 @@ from .serializers import (
     UserSerializer,
     whoami_payload,
 )
+from .throttles import SignInLinkThrottle
 from .tokens import (
     AgariRefreshToken,
     build_id_token,
@@ -86,6 +87,33 @@ class UserIDByEmailView(AgariPermissionMixin, APIView):
 # ---------------------------------------------------------------------------
 # /users/*
 # ---------------------------------------------------------------------------
+
+
+class SignInLinkView(AgariPermissionMixin, APIView):
+    """POST /users/sign-in-link — email a sign-in link to an existing account.
+
+    This is what the login screen calls. It replaced a flow in which the browser
+    signed in as a service account and asked ``POST /users/`` for the link —
+    which answered with the link itself, so anyone could sign in as anyone.
+    Here the link only ever travels by email.
+    """
+
+    #: Public: the person signing in has no session yet.
+    public = True
+    authentication_classes: list[Any] = []
+    permission_classes = [AllowAny]
+    throttle_classes = [SignInLinkThrottle]
+
+    def post(self, request: Request) -> Response:
+        data = request.data if isinstance(request.data, dict) else {}
+        email = str(data.get("email") or "").strip()
+        if not email:
+            return Response({"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        from apps.invites.services import send_sign_in_link
+
+        payload, http_status = send_sign_in_link(email=email)
+        return Response(payload, status=http_status)
 
 
 class TokenObtainPairView(APIView):
