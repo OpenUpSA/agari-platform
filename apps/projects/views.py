@@ -19,6 +19,7 @@ from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import ProjectRole
+from apps.core.rbac import PermissionEngine
 from apps.core.utils import first_error_message
 from apps.pathogens.models import Pathogen
 
@@ -136,14 +137,15 @@ class ProjectListCreateView(AgariPermissionMixin, APIView):
         if not request.data:
             return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-        organisation = request.user.primary_organisation or _first_membership_organisation(
-            request.user
-        )
+        organisation = _organisation_for_new_project(request.user)
         if organisation is None:
             return Response(
                 {"error": "User does not belong to any organization"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # The role that let the request through may be held in another
+        # organisation: the project must land in one where it is held.
+        self.enforce_permission(request, organisation, permission="create_project")
 
         name = request.data.get("name")
         pathogen_id = request.data.get("pathogen_id")
@@ -469,6 +471,24 @@ class ProjectMemberDetailView(AgariPermissionMixin, APIView):
 
 def _live_project(project_id: str) -> Project | None:
     return _project_queryset().filter(pk=project_id).first()
+
+
+def _organisation_for_new_project(user):
+    """The primary organisation if the user may create projects there, else the
+    first organisation where they may; failing both, the primary or first
+    membership organisation (the caller's permission check then refuses it)."""
+    engine = PermissionEngine(user)
+    fallback = user.primary_organisation or _first_membership_organisation(user)
+    if fallback is not None and engine.check("create_project", fallback).granted:
+        return fallback
+    for membership in (
+        user.organisation_memberships.filter(deleted_at__isnull=True)
+        .select_related("organisation")
+        .order_by("created_at")
+    ):
+        if engine.check("create_project", membership.organisation).granted:
+            return membership.organisation
+    return fallback
 
 
 def _first_membership_organisation(user):

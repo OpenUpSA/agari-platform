@@ -84,9 +84,6 @@ class Role(StrEnum):
 
     SYSTEM_ADMIN = "system-admin"
 
-    #: Held by the service account a ``client_credentials`` token signs in as.
-    SERVICE_ACCOUNT = "agari-service-account"
-
     ORG_OWNER = "agari-org-owner"
     ORG_ADMIN = "agari-org-admin"
     ORG_CONTRIBUTOR = "agari-org-contributor"

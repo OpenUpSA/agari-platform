@@ -9,8 +9,8 @@ What it creates, all idempotently (re-running is safe):
 * two organisations - NICD (RSA) and KEMRI - each with its own holder for
   every org-scoped role; the email says which is which
   (``nicd-org-owner@agari.localhost``, ``kemri-org-viewer@agari.localhost``);
-* one account for each global role (``system-admin@agari.localhost``,
-  ``agari-service-account@agari.localhost``) and each project role
+* one account for the global role (``system-admin@agari.localhost``) and
+  one for each project role
   (``attr-project-admin@agari.localhost``, ...), signed in by magic link or
   the password below;
 * one public project per pathogen, split across the two organisations. The
@@ -65,7 +65,7 @@ ORGANISATIONS: list[tuple[str, str, str]] = [
 DESCRIPTION = "Seeded by `manage.py seed_dev_data` for local role testing."
 
 #: Global roles are single accounts; they have no organisation to scope to.
-GLOBAL_ROLES: tuple[str, ...] = ("system-admin", "agari-service-account")
+GLOBAL_ROLES: tuple[str, ...] = ("system-admin",)
 
 #: Org roles are seeded once per organisation - see ``org_user_email``.
 ORG_ROLES: tuple[tuple[str, OrgRole], ...] = (

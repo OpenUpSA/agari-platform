@@ -71,8 +71,8 @@ All routes are served from the site root (no `/api` prefix).
 | Group | Endpoints |
 | --- | --- |
 | Health & info | `GET /info/health`, `GET /info/health/db`, `GET /info/version`, `GET /info/whoami`, `POST /info/userid`, `GET /info/permissions`, `GET /info/permissions/meta`, `POST /info/permissions/check` |
-| Login & tokens | `POST /users/token`, `POST /users/refresh-token`, `POST /users/password`, `PUT /users/email` |
-| OIDC (Keycloak-compatible) | `GET /.well-known/openid-configuration`, `POST /protocol/openid-connect/token`, `POST /protocol/openid-connect/token/introspect`, `GET /protocol/openid-connect/userinfo`, `GET /protocol/openid-connect/certs`, `GET /magic-link` |
+| Login & tokens | `POST /users/sign-in-link` (emails a sign-in link; never returns it), `POST /users/token`, `POST /users/refresh-token`, `POST /users/password`, `PUT /users/email` |
+| OIDC (Keycloak-compatible) | `GET /.well-known/openid-configuration`, `POST /protocol/openid-connect/token`, `POST /protocol/openid-connect/token/introspect`, `GET /protocol/openid-connect/userinfo`, `GET /protocol/openid-connect/certs`, `GET /magic-link` (system admins only) |
 | Users | `GET/POST /users/`, `GET/PUT/POST/DELETE /users/<id>`, `DELETE /users/<id>/hard-delete`, `GET /users/<id>/roles` |
 | Organisations | `GET/POST /organisations/`, `GET/PUT/DELETE /organisations/<id>`, `GET/POST /organisations/<id>/members`, `GET /organisations/<id>/members/<user_id>`, `DELETE /organisations/members`, `POST /organisations/<id>/owner` |
 | Projects | `GET/POST /projects/`, `GET/PUT/DELETE /projects/<id>`, `POST /projects/<id>/restore`, `GET/POST /projects/<id>/users`, `DELETE /projects/<id>/users/<user_id>`, `GET /projects/<id>/members/<user_id>` |

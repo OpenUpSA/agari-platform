@@ -24,9 +24,8 @@ EXPECTED_PUBLIC = {"view_pathogens", "view_projects"}
 
 #: Roles the platform adds *on top of* the legacy map, and why. They are
 #: appended, so the legacy roles keep their order.
-PLATFORM_ADDITIONS = {
-    # The machine surface (``client_credentials``) is what mints sign-in links.
-    "create_user": [str(Role.SERVICE_ACCOUNT)],
+PLATFORM_ADDITIONS: dict[str, list[str]] = {
+    # None: the registry matches the legacy map exactly.
 }
 
 
@@ -200,14 +199,10 @@ def test_role_identifiers_keep_legacy_spelling():
     # These strings travel in tokens and API payloads; renaming one would log
     # every existing user out of their permissions.
     assert as_api_payload()["system_admin_access"] == ["system-admin"]
-    # ``agari-service-account`` is the platform's own addition — the client
-    # credentials surface has to be able to create users. The legacy roles keep
-    # their original order ahead of it.
     assert as_api_payload()["create_user"] == [
         "system-admin",
         "agari-org-owner",
         "agari-org-admin",
-        "agari-service-account",
     ]
     assert as_api_payload()["view_project_users"] == [
         "system-admin",
