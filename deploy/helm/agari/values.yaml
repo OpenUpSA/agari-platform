@@ -231,6 +231,7 @@ config:
     username: ""
     useTls: true
     useSsl: false
+    catchDomains: []
 
   # --- Behaviour switches ------------------------------------------------
   behaviour:
