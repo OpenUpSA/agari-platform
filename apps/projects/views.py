@@ -17,8 +17,9 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
-from apps.core.enums import ProjectRole
+from apps.core.enums import ActivityType, ProjectRole
 from apps.core.rbac import PermissionEngine, accessible_project_ids
 from apps.core.utils import first_error_message
 from apps.pathogens.models import Pathogen
@@ -42,21 +43,21 @@ def _project_queryset():
 
 
 def visible_projects(user: Any):
-    """The projects ``user`` is allowed to list.
+    """The projects ``user`` is allowed to list and open.
 
-    Public and semi-private projects are always visible. A private project is
-    visible to its members and to people holding a full role (owner, admin,
-    contributor, viewer) in its organisation — see
-    ``apps.core.rbac.accessible_project_ids``. An ``org-partial`` membership
-    (added when someone accepts a project invite) and a stale
-    ``primary_organisation`` grant no other project. Anonymous callers see the
-    two open visibilities.
+    Public projects are visible to everyone. Private and semi-private projects
+    are visible to their members and to people holding a full role (owner,
+    admin, contributor, viewer) in their organisation — see
+    ``apps.core.rbac.accessible_project_ids``. Semi-private data still reaches
+    everyone as aggregates on the dashboard (UAT RBAC-05/06), but its project
+    page is for members. An ``org-partial`` membership and a stale
+    ``primary_organisation`` grant nothing.
     """
     queryset = _project_queryset()
-    open_projects = Q(privacy__in=["public", "semi-private"])
+    public = Q(privacy="public")
     if getattr(user, "is_authenticated", False):
-        return queryset.filter(open_projects | Q(pk__in=accessible_project_ids(user)))
-    return queryset.filter(open_projects)
+        return queryset.filter(public | Q(pk__in=accessible_project_ids(user)))
+    return queryset.filter(public)
 
 
 class ProjectListCreateView(AgariPermissionMixin, APIView):
@@ -189,6 +190,12 @@ class ProjectListCreateView(AgariPermissionMixin, APIView):
                 user=request.user, project=project, role=ProjectRole.ADMIN
             )
 
+        log_event(
+            ActivityType.PROJECT_CREATED,
+            organisation.pk if organisation else project.pk,
+            {"project_id": project.pk, "project_name": project.name, "privacy": privacy},
+            user=request.user,
+        )
         return Response(
             {"message": "Project created successfully", "project": ProjectSerializer(project).data},
             status=status.HTTP_201_CREATED,
@@ -258,12 +265,24 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        previous_privacy = project.privacy
         for field, value in updates.items():
             setattr(project, field, value)
         project.save()
 
         if "privacy" in updates:
             _sync_project_privacy(project)
+            if updates["privacy"] != previous_privacy:
+                log_event(
+                    ActivityType.PROJECT_PRIVACY,
+                    project.pk,
+                    {
+                        "project_name": project.name,
+                        "previous_privacy": previous_privacy,
+                        "new_privacy": project.privacy,
+                    },
+                    user=request.user,
+                )
 
         return Response(
             {
@@ -280,6 +299,7 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
             if project is None:
                 return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
             name = project.name
+            _log_project_deleted(project, request.user, hard=True)
             project.hard_delete()
             return Response(
                 {"message": f'Project "{name}" permanently deleted', "delete_type": "hard"}
@@ -292,6 +312,7 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         name = project.name
+        _log_project_deleted(project, request.user, hard=False)
         project.delete()
         return Response(
             {"message": f'Project "{name}" deleted (can be restored)', "delete_type": "soft"}
@@ -395,6 +416,12 @@ class ProjectUsersView(AgariPermissionMixin, APIView):
             from .services import add_project_member
 
             add_project_member(project, user, role)
+            log_event(
+                ActivityType.USER_ADDED,
+                project.pk,
+                {"email": user.email, "role": role},
+                user=request.user,
+            )
             return Response(f"User role updated for project {project.pk}")
 
         from apps.invites.services import issue_project_invite
@@ -431,6 +458,13 @@ class ProjectUserDetailView(AgariPermissionMixin, APIView):
         removed_roles = [membership.role for membership in memberships]
         for membership in memberships:
             membership.soft_delete()
+        removed = memberships[0].user
+        log_event(
+            ActivityType.PROJECT_USER_DELETED,
+            project.pk,
+            {"email": removed.email, "removed_roles": removed_roles},
+            user=request.user,
+        )
 
         return Response(
             {
@@ -469,6 +503,20 @@ class ProjectMemberDetailView(AgariPermissionMixin, APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         return Response(ProjectMemberSerializer(membership).data)
+
+
+def _log_project_deleted(project: Project, user, *, hard: bool) -> None:
+    """Organisation-level record of a deleted project (UAT PROJ-04/PROF-04)."""
+    log_event(
+        ActivityType.PROJECT_DELETED,
+        project.organisation_id or project.pk,
+        {
+            "project_id": project.pk,
+            "project_name": project.name,
+            "delete_type": "hard" if hard else "soft",
+        },
+        user=user,
+    )
 
 
 def _live_project(project_id: str) -> Project | None:

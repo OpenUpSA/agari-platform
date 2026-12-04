@@ -15,8 +15,9 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
-from apps.core.enums import OrgRole
+from apps.core.enums import ActivityType, OrgRole
 from apps.core.rbac import PermissionEngine
 from apps.core.utils import first_error_message
 
@@ -210,6 +211,12 @@ class OrganisationMemberView(AgariPermissionMixin, APIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
             add_org_member(organisation, user, role)
+            log_event(
+                ActivityType.ORG_USER_ADDED,
+                organisation.pk,
+                {"email": user.email, "role": role},
+                user=request.user,
+            )
             return Response(f"User role updated for organisation {organisation.pk}")
 
         from apps.invites.services import issue_organisation_invite
@@ -273,6 +280,12 @@ class OrganisationMemberRemovalView(AgariPermissionMixin, APIView):
         removed = memberships[0].role
         for membership in memberships:
             membership.soft_delete()
+            log_event(
+                ActivityType.ORG_USER_REMOVED,
+                membership.organisation_id,
+                {"email": membership.user.email, "role": membership.role},
+                user=request.user,
+            )
         return Response(f"Removed role {removed}")
 
 
