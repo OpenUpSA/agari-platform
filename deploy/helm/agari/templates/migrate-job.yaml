@@ -68,20 +68,9 @@ spec:
           env:
             {{- include "agari.secretEnv" . | nindent 12 }}
             {{- if .Values.bootstrap.adminEmail }}
-            # Both are read by `manage.py bootstrap_admin`, not by the settings.
+            # Read by `manage.py bootstrap_admin`, not by the settings.
             - name: AGARI_ADMIN_EMAIL
               value: {{ .Values.bootstrap.adminEmail | quote }}
-            {{- if or .Values.bootstrap.setPassword .Values.bootstrap.resetPassword .Values.secret.adminPassword }}
-            # A value in `secret.adminPassword` is used as-is; the flags above
-            # only have to be set when the password comes from `existingSecret`,
-            # which Helm cannot read.
-            - name: AGARI_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "agari.secretName" . }}
-                  key: adminPassword
-                  optional: true
-            {{- end }}
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

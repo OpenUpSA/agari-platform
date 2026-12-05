@@ -194,14 +194,12 @@ def test_rs256_tokens_carry_the_jwks_kid_and_verify_with_the_published_key(rs256
 def test_access_tokens_minted_by_the_login_endpoint_also_carry_the_kid(api, rs256, user_factory):
     user = user_factory("rs256-login@example.org")
 
+    from apps.invites.services import create_login_link
+
+    code = create_login_link(email=user.email, redirect_uri=None).token
     response = api.post(
         "/protocol/openid-connect/token",
-        {
-            "client_id": "dms",
-            "client_secret": "dms-secret",
-            "username": user.email,
-            "password": "agari-test-password",
-        },
+        {"grant_type": "authorization_code", "client_id": "dms", "code": code},
     )
 
     assert response.status_code == 200

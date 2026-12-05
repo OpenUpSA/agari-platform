@@ -6,7 +6,6 @@ from typing import Any
 
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from apps.core.rbac import roles_for, user_attributes
 
@@ -163,68 +162,7 @@ class AdminUserUpdateSerializer(serializers.ModelSerializer):
         return value
 
 
-class AgariTokenObtainPairSerializer(TokenObtainPairSerializer):
-    """Adds the AGARI authorisation claims to the standard token pair."""
-
-    username_field = User.USERNAME_FIELD
-
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        # Keycloak clients post ``username``; the platform identifies by email.
-        # Accepting both keeps the old call sites working.
-        self.fields[self.username_field].required = False
-
-    @classmethod
-    def get_token(cls, user):
-        from .tokens import AgariRefreshToken, build_user_claims
-
-        # ``AgariRefreshToken`` mints tokens whose JOSE header carries the JWKS
-        # ``kid`` Keycloak clients expect.
-        token = AgariRefreshToken.for_user(user)
-        for key, value in build_user_claims(user).items():
-            if key == "sub":
-                continue
-            token[key] = value
-        return token
-
-    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
-        if not attrs.get(self.username_field):
-            data = getattr(self, "initial_data", {}) or {}
-            alias = data.get("username") or data.get("preferred_username") or data.get("email")
-            if not alias:
-                raise serializers.ValidationError(
-                    {self.username_field: ["This field is required."]}
-                )
-            attrs[self.username_field] = alias
-
-        data = super().validate(attrs)
-        # SimpleJWT 5.5 builds the refresh token locally instead of storing it on
-        # the serializer, so mint it here to read the lifetimes off it.
-        refresh = self.get_token(self.user)
-        data["refresh"] = str(refresh)
-        data["access"] = str(refresh.access_token)
-        self.user.record_seen()
-        data["user_id"] = str(self.user.pk)
-        data["expires_in"] = int(refresh.access_token.lifetime.total_seconds())
-        data["refresh_expires_in"] = int(refresh.lifetime.total_seconds())
-        data["token_type"] = "Bearer"
-        # Legacy responses also carried the profile, which the SPA used directly.
-        data["user"] = whoami_payload(self.user)
-        return data
-
-
 class RefreshTokenSerializer(serializers.Serializer):
     """Body of ``POST /users/refresh-token``."""
 
     refresh_token = serializers.CharField()
-
-
-class PasswordChangeSerializer(serializers.Serializer):
-    current_password = serializers.CharField(required=False, allow_blank=True)
-    new_password = serializers.CharField(min_length=8)
-
-    def validate_current_password(self, value: str) -> str:
-        user = self.context["request"].user
-        if user.has_usable_password() and not user.check_password(value):
-            raise serializers.ValidationError("Current password is incorrect.")
-        return value

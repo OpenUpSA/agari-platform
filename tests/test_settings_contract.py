@@ -124,10 +124,8 @@ def test_optional_secret_keys_do_not_block_startup():
     optional = set(re.findall(r"key:\s*([A-Za-z0-9_.\-]+)\s*\n\s*optional: true", text))
     assert optional == {
         "elasticsearchPassword",
-        "keycloakClientSecret",
         "sendgridApiKey",
         "emailPassword",
-        "adminPassword",
     }
 
 

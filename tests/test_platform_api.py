@@ -30,13 +30,15 @@ from tests.conftest import PlatformAPIClient, add_project_member
 pytestmark = pytest.mark.django_db
 
 LOGIN = "/protocol/openid-connect/token"
-PASSWORD = "s3cret-passw0rd"
 
 
-def _login(api, email, password=None):
+def _login(api, email):
+    """Sign ``email`` in the only way there is: mint a link, exchange its code."""
+    from apps.invites.services import create_login_link
+
+    link = create_login_link(email=email, redirect_uri=None)
     return api.post(
-        LOGIN,
-        {"grant_type": "password", "username": email, "password": password or PASSWORD},
+        LOGIN, {"grant_type": "authorization_code", "client_id": "dms", "code": link.token}
     )
 
 
@@ -196,8 +198,8 @@ def test_permission_check_ignores_an_unknown_resource(api, authenticate, plain_u
 # ---------------------------------------------------------------------------
 
 
-def test_password_grant_returns_a_keycloak_shaped_token(api, user_factory):
-    user = user_factory("login@example.org", password=PASSWORD)
+def test_the_code_grant_returns_a_keycloak_shaped_token(api, user_factory):
+    user = user_factory("login@example.org")
 
     response = _login(api, user.email)
 
@@ -227,56 +229,39 @@ def test_password_grant_returns_a_keycloak_shaped_token(api, user_factory):
     assert "resource_access" not in payload
 
 
-def test_password_grant_accepts_the_client_id_form(api, user_factory):
-    user_factory("client@example.org", password=PASSWORD)
+def test_the_password_grant_is_gone(api, user_factory):
+    """There are no passwords: the grant is refused and not advertised."""
+    user_factory("login@example.org", password="s3cret-passw0rd")
 
     response = api.post(
         LOGIN,
-        {
-            "grant_type": "password",
-            "username": "client@example.org",
-            "password": PASSWORD,
-            "client_id": "agari-frontend",
-        },
+        {"grant_type": "password", "username": "login@example.org", "password": "s3cret-passw0rd"},
     )
 
-    assert response.status_code == 200
-
-
-def test_password_grant_accepts_the_legacy_email_field(api, user_factory):
-    user_factory("email-field@example.org", password=PASSWORD)
-
-    response = api.post(
-        LOGIN, {"grant_type": "password", "email": "email-field@example.org", "password": PASSWORD}
+    assert response.status_code == 400
+    assert response.json()["error"] == "unsupported_grant_type"
+    assert (
+        "password"
+        not in api.get("/.well-known/openid-configuration").json()["grant_types_supported"]
     )
 
-    assert response.status_code == 200
+
+def test_the_password_routes_are_gone(api, authenticate, plain_user):
+    assert api.post("/users/token", {"email": plain_user.email, "password": "x"}).status_code == 404
+    authenticate(plain_user)
+    assert (
+        api.post("/users/password", {"current_password": "x", "new_password": "y" * 12}).status_code
+        == 404
+    )
 
 
-def test_password_grant_rejects_bad_credentials(api, user_factory):
-    user_factory("login@example.org", password=PASSWORD)
-
-    response = _login(api, "login@example.org", "wrong")
-
-    assert response.status_code == 401
-    assert response.json()["error"] == "invalid_grant"
-    assert response.json()["error_description"] == "Invalid user credentials"
-
-
-def test_password_grant_rejects_an_inactive_account(api, user_factory):
-    user = user_factory("disabled@example.org", password=PASSWORD, is_active=False)
+def test_a_disabled_account_cannot_spend_a_link(api, user_factory):
+    user = user_factory("disabled@example.org", is_active=False)
 
     response = _login(api, user.email)
 
-    assert response.status_code == 401
-    assert response.json()["error_description"] == "Account disabled"
-
-
-def test_password_grant_requires_a_username_and_password(api):
-    response = api.post(LOGIN, {"grant_type": "password"})
-
-    assert response.status_code == 400
-    assert response.json()["error"] == "invalid_grant"
+    assert response.status_code in (400, 401, 403)
+    assert "access_token" not in response.json()
 
 
 def test_an_unsupported_grant_type_is_rejected(api):
@@ -286,12 +271,9 @@ def test_an_unsupported_grant_type_is_rejected(api):
     assert response.json()["error"] == "unsupported_grant_type"
 
 
-def test_machine_sign_in_is_not_offered(api, settings):
+def test_machine_sign_in_is_not_offered(api):
     """There are no machine accounts: ``client_credentials`` is refused even
-    for a trusted client id that presents a secret."""
-    settings.KEYCLOAK_TRUSTED_CLIENT_IDS = ["dms", "agari-frontend"]
-    settings.KEYCLOAK_CLIENT_SECRETS = {"dms": "dms-secret"}
-
+    when a client presents a secret."""
     response = api.post(
         LOGIN,
         {"grant_type": "client_credentials", "client_id": "dms", "client_secret": "dms-secret"},
@@ -382,7 +364,7 @@ def test_the_code_grant_requires_a_code(api):
 
 
 def test_refresh_grant_returns_a_new_access_token(api, user_factory):
-    user = user_factory("refresh@example.org", password=PASSWORD)
+    user = user_factory("refresh@example.org")
     tokens = _login(api, user.email).json()
 
     response = api.post(
@@ -405,7 +387,7 @@ def test_refresh_grant_rejects_a_bogus_token(api):
 
 
 def test_a_token_from_the_login_endpoint_authenticates_api_calls(api, user_factory):
-    user = user_factory("bearer@example.org", password=PASSWORD)
+    user = user_factory("bearer@example.org")
     access_token = _login(api, user.email).json()["access_token"]
 
     response = api.get("/info/whoami", HTTP_AUTHORIZATION=f"Bearer {access_token}")
@@ -414,53 +396,14 @@ def test_a_token_from_the_login_endpoint_authenticates_api_calls(api, user_facto
     assert response.json()["email"] == "bearer@example.org"
 
 
-def test_legacy_users_token_route_still_works(api, user_factory):
-    user = user_factory("legacy@example.org", password=PASSWORD)
-
-    response = api.post("/users/token", {"email": user.email, "password": PASSWORD})
-
-    assert response.status_code == 200
-    assert response.json()["access_token"]
-
-
 def test_legacy_refresh_token_route_still_works(api, user_factory):
-    user = user_factory("legacy-refresh@example.org", password=PASSWORD)
-    tokens = api.post("/users/token", {"email": user.email, "password": PASSWORD}).json()
+    user = user_factory("legacy-refresh@example.org")
+    tokens = _login(api, user.email).json()
 
     response = api.post("/users/refresh-token", {"refresh_token": tokens["refresh_token"]})
 
     assert response.status_code == 200
     assert response.json()["access_token"]
-
-
-def test_users_token_accepts_the_keycloak_username_field(api, user_factory):
-    user = user_factory("username-alias@example.org", password=PASSWORD)
-
-    response = api.post("/users/token", {"username": user.email, "password": PASSWORD})
-
-    assert response.status_code == 200
-    assert response.json()["preferred_username"] == user.email
-
-
-def test_users_token_requires_an_identifier(api, user_factory):
-    user_factory("no-identifier@example.org", password=PASSWORD)
-
-    response = api.post("/users/token", {"password": PASSWORD})
-
-    assert response.status_code == 401
-    assert "email" in response.json()["errors"]
-
-
-def test_login_is_case_insensitive_on_both_routes(api, user_factory):
-    user = user_factory("mixed-case@example.org", password=PASSWORD)
-
-    assert _login(api, user.email.upper()).status_code == 200
-    assert (
-        api.post(
-            "/users/token", {"email": "Mixed-Case@Example.ORG", "password": PASSWORD}
-        ).status_code
-        == 200
-    )
 
 
 def test_the_oidc_discovery_document_is_served(api, settings):
@@ -475,7 +418,7 @@ def test_the_oidc_discovery_document_is_served(api, settings):
 
 
 def test_userinfo_returns_the_claims_for_a_valid_token(api, user_factory):
-    user = user_factory("userinfo@example.org", password=PASSWORD)
+    user = user_factory("userinfo@example.org")
     access_token = _login(api, user.email).json()["access_token"]
 
     payload = api.get(
@@ -489,7 +432,7 @@ def test_userinfo_returns_the_claims_for_a_valid_token(api, user_factory):
 
 
 def test_introspection_reports_an_active_token(api, user_factory):
-    user = user_factory("introspect@example.org", password=PASSWORD)
+    user = user_factory("introspect@example.org")
     access_token = _login(api, user.email).json()["access_token"]
 
     payload = api.post("/protocol/openid-connect/token/introspect", {"token": access_token}).json()
@@ -721,7 +664,7 @@ def test_an_admin_can_edit_a_user_in_their_organisation(
 ):
     from apps.organisations.models import OrganisationMembership
 
-    member = user_factory("colleague@example.org", password=PASSWORD)
+    member = user_factory("colleague@example.org")
     OrganisationMembership.objects.create(
         organisation=organisation, user=member, role=OrgRole.VIEWER
     )
@@ -786,42 +729,6 @@ def test_a_plain_user_cannot_enable_or_disable_anybody(api, authenticate, plain_
 
     assert api.delete(f"/users/{victim.pk}").status_code == 403
     assert api.post(f"/users/{victim.pk}").status_code == 403
-
-
-def test_a_user_can_change_their_own_password(api, authenticate, user_factory):
-    user = user_factory("password-change@example.org", password=PASSWORD)
-    authenticate(user)
-
-    response = api.post(
-        "/users/password", {"current_password": PASSWORD, "new_password": "brand-new-passw0rd"}
-    )
-
-    assert response.status_code == 200
-    assert response.json()["message"] == "Password updated successfully"
-    user.refresh_from_db()
-    assert user.check_password("brand-new-passw0rd")
-
-
-def test_changing_a_password_with_a_bad_current_password_fails(api, authenticate, user_factory):
-    user = user_factory("bad-current@example.org", password=PASSWORD)
-    authenticate(user)
-
-    response = api.post(
-        "/users/password", {"current_password": "wrong", "new_password": "brand-new-passw0rd"}
-    )
-
-    assert response.status_code == 400
-    user.refresh_from_db()
-    assert user.check_password(PASSWORD)
-
-
-def test_a_password_change_requires_a_long_enough_new_password(api, authenticate, user_factory):
-    user = user_factory("short-password@example.org", password=PASSWORD)
-    authenticate(user)
-
-    response = api.post("/users/password", {"current_password": PASSWORD, "new_password": "short"})
-
-    assert response.status_code == 400
 
 
 def test_a_user_cannot_disable_their_own_account(api, authenticate, system_admin):

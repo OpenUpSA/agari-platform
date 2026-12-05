@@ -18,7 +18,7 @@ import pytest
 from django.core import mail
 from django.core.cache import cache
 
-from apps.accounts.throttles import SignInLinkThrottle
+from apps.accounts.throttles import SignInLinkIPThrottle, SignInLinkThrottle
 from apps.core.enums import OrgRole, ProjectRole
 from apps.organisations.models import Organisation
 from tests.conftest import add_org_member
@@ -62,9 +62,7 @@ def _leaks_a_token(payload: dict) -> bool:
 
 
 @pytest.mark.parametrize("client_id", ["agari-frontend", "dms"])
-def test_a_public_client_id_does_not_buy_a_token(api, system_admin, settings, client_id):
-    settings.KEYCLOAK_TRUSTED_CLIENT_IDS = ["dms", "agari-frontend"]  # as staging has it
-
+def test_a_public_client_id_does_not_buy_a_token(api, system_admin, client_id):
     response = api.post(LOGIN, {"grant_type": "client_credentials", "client_id": client_id})
 
     assert response.status_code != 200
@@ -173,6 +171,47 @@ def test_one_inbox_cannot_be_flooded(api, user_factory, monkeypatch):
 
     assert codes == [200, 200, 429]
     assert neighbour.status_code == 200  # counted per address, not globally
+
+
+def test_one_client_cannot_mail_links_to_many_addresses(api, user_factory, monkeypatch):
+    monkeypatch.setattr(SignInLinkIPThrottle, "THROTTLE_RATES", {"sign_in_link_ip": "2/hour"})
+    for name in ("a", "b", "c"):
+        user_factory(f"{name}@example.org")
+
+    codes = [
+        api.post(
+            SIGN_IN_LINK, {"email": f"{name}@example.org"}, REMOTE_ADDR="203.0.113.7"
+        ).status_code
+        for name in ("a", "b", "c")
+    ]
+    other_client = api.post(SIGN_IN_LINK, {"email": "c@example.org"}, REMOTE_ADDR="198.51.100.9")
+
+    assert codes == [200, 200, 429]
+    assert other_client.status_code == 200
+
+
+def test_the_client_ip_is_read_through_the_ingress(api, user_factory, monkeypatch):
+    """One proxy hop: the address the ingress appended is the client, and a
+    value the client put in front of it cannot dodge the limit."""
+    monkeypatch.setattr(SignInLinkIPThrottle, "THROTTLE_RATES", {"sign_in_link_ip": "1/hour"})
+    user_factory("a@example.org")
+    user_factory("b@example.org")
+
+    first = api.post(
+        SIGN_IN_LINK,
+        {"email": "a@example.org"},
+        REMOTE_ADDR="10.0.0.2",
+        HTTP_X_FORWARDED_FOR="1.1.1.1, 203.0.113.7",
+    )
+    spoofed = api.post(
+        SIGN_IN_LINK,
+        {"email": "b@example.org"},
+        REMOTE_ADDR="10.0.0.2",
+        HTTP_X_FORWARDED_FOR="9.9.9.9, 203.0.113.7",
+    )
+
+    assert first.status_code == 200
+    assert spoofed.status_code == 429
 
 
 # ---------------------------------------------------------------------------

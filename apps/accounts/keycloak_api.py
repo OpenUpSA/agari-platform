@@ -9,15 +9,15 @@ realm segment: AGARI is single-tenant, so everything sits directly under
 Endpoint                 Notes
 =======================  =========================================================
 ``GET  /.well-known/openid-configuration``  discovery document
-``POST /protocol/openid-connect/token``     password / refresh_token /
-                                            authorization_code
+``POST /protocol/openid-connect/token``     refresh_token / authorization_code
 ``POST /protocol/openid-connect/token/introspect``  RFC 7662 introspection
 ``GET  /protocol/openid-connect/userinfo``  Bearer-protected profile
 ``GET  /protocol/openid-connect/certs``     JWKS (RS256 in production)
 ``GET  /magic-link``                        replaces the Keycloak magic-link extension
 =======================  =========================================================
 
-There are no machine accounts: every token belongs to a real user.
+There are no machine accounts and no passwords: every token belongs to a real
+user who proved they hold the mailbox.
 ``authorization_code`` is the magic-link
 callback the SPA implements: the ``code`` it posts is the one-time sign-in token
 from the emailed link, exchanged here for a session.
@@ -34,7 +34,7 @@ import logging
 from typing import Any
 
 from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import get_user_model
 from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -62,21 +62,6 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 
 
-def _client_can_authenticate(request: Request) -> bool:
-    """Best-effort client authentication for the token endpoint."""
-    client_id = request.data.get("client_id") or request.POST.get("client_id")
-    if not client_id:
-        return True  # password/refresh grants are user-credential based
-
-    if client_id in settings.KEYCLOAK_TRUSTED_CLIENT_IDS:
-        return True
-    secret = request.data.get("client_secret") or request.POST.get("client_secret")
-    if secret:
-        return secret in settings.KEYCLOAK_CLIENT_SECRETS.values()
-    # No secret supplied: allowed only for the public clients we know about.
-    return client_id in {settings.KEYCLOAK_CLIENT_ID, settings.KEYCLOAK_FRONTEND_CLIENT_ID}
-
-
 class OpenIDConfigurationView(AgariPermissionMixin, APIView):
     """``GET /.well-known/openid-configuration`` — public discovery document."""
 
@@ -97,20 +82,15 @@ class TokenView(AgariPermissionMixin, APIView):
     permission_classes = [AllowAny]
 
     def post(self, request: Request) -> Response:
-        if not _client_can_authenticate(request):
-            return Response(
-                {"error": "invalid_client", "error_description": "Invalid client credentials"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        grant_type = request.data.get("grant_type") or "password"
+        # No client authentication: the only clients are public (the SPA), and
+        # both grants carry their own credential (a single-use link code or a
+        # signed refresh token). ``client_id``/``client_secret`` are ignored.
+        grant_type = request.data.get("grant_type") or ""
 
         if grant_type == "refresh_token":
             return self._refresh(request)
         if grant_type == "authorization_code":
             return self._authorization_code(request)
-        if grant_type in {"password", "urn:ietf:params:oauth:grant-type:token-exchange"}:
-            return self._password(request)
         return Response(
             {"error": "unsupported_grant_type", "error_description": f"Unsupported: {grant_type}"},
             status=status.HTTP_400_BAD_REQUEST,
@@ -147,65 +127,6 @@ class TokenView(AgariPermissionMixin, APIView):
         if include_id_token:
             body["id_token"] = build_id_token(user)
         return keycloak_token_payload(body)
-
-    def _password(self, request: Request) -> Response:
-        # Keycloak's own field is ``username``; the legacy SPA posted ``email``.
-        username = request.data.get("username") or request.data.get("email")
-        password = request.data.get("password")
-        if not username or not password:
-            return Response(
-                {
-                    "error": "invalid_grant",
-                    "error_description": "username and password are required",
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        user = authenticate(request, username=username, password=password)
-        if user is None:
-            # ``ModelBackend`` refuses inactive users outright, so the two cases
-            # Keycloak distinguished have to be told apart here.
-            candidate = User.all_objects.filter(email__iexact=username).first()
-            if (
-                candidate is not None
-                and not candidate.is_active
-                and candidate.check_password(password)
-            ):
-                return Response(
-                    {"error": "invalid_grant", "error_description": "Account disabled"},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
-            return Response(
-                {
-                    "error": "invalid_grant",
-                    "error_description": "Invalid user credentials",
-                },
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-        if not user.is_active:
-            return Response(
-                {"error": "invalid_grant", "error_description": "Account disabled"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        claims = build_user_claims(user)
-        refresh = AgariRefreshToken.for_user(user)
-        for key, value in claims.items():
-            if key != "sub":
-                refresh[key] = value
-                refresh.access_token[key] = value
-        user.record_seen()
-        return Response(
-            keycloak_token_payload(
-                {
-                    **claims,
-                    "access_token": str(refresh.access_token),
-                    "refresh_token": str(refresh),
-                    "id_token": build_id_token(user),
-                    "jti": str(refresh.get("jti", "")),
-                }
-            )
-        )
 
     def _refresh(self, request: Request) -> Response:
         raw = request.data.get("refresh_token")
