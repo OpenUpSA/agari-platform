@@ -191,6 +191,9 @@ EMAIL_HOST_USER: {{ .Values.config.email.username | quote }}
 EMAIL_USE_TLS: {{ .Values.config.email.useTls | quote }}
 EMAIL_USE_SSL: {{ .Values.config.email.useSsl | quote }}
 {{- end }}
+{{- with .Values.config.email.catchDomains }}
+MAIL_CATCH_DOMAINS: {{ toJson . | quote }}
+{{- end }}
 # --- behaviour switches ---------------------------------------------------
 AGARI_PUBLIC_DOCS: {{ .Values.config.behaviour.publicDocs | quote }}
 AGARI_EXPOSE_ADMIN_API: {{ .Values.config.behaviour.exposeAdminApi | quote }}

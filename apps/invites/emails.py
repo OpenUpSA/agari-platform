@@ -115,20 +115,31 @@ def send_template_mail(
         logger.exception("Could not render email template %s", template)
         return False
 
-    message = _InlineLogoEmail(
-        subject=subject,
-        body=text_body,
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        to=recipients,
-    )
-    message.attach_alternative(html_body, "text/html")
-    if logo is not None:
-        message.attach(f"{LOGO_CID}.png", logo, "image/png")
-    try:
-        # ``using`` names a MAILERS alias; passing ``fail_silently`` is not
-        # allowed alongside it (and would hide delivery failures anyway).
-        message.send(using="default")
-    except Exception:
-        logger.exception("Sending %r to %s failed", subject, recipients)
-        return False
+    for mailer, group in _recipients_by_mailer(recipients).items():
+        message = _InlineLogoEmail(
+            subject=subject,
+            body=text_body,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=group,
+        )
+        message.attach_alternative(html_body, "text/html")
+        if logo is not None:
+            message.attach(f"{LOGO_CID}.png", logo, "image/png")
+        try:
+            # ``using`` names a MAILERS alias; passing ``fail_silently`` is not
+            # allowed alongside it (and would hide delivery failures anyway).
+            message.send(using=mailer)
+        except Exception:
+            logger.exception("Sending %r to %s via %r failed", subject, group, mailer)
+            return False
     return True
+
+
+def _recipients_by_mailer(recipients: list[str]) -> dict[str, list[str]]:
+    catch = set(getattr(settings, "MAIL_CATCH_DOMAINS", ()))
+    groups: dict[str, list[str]] = {}
+    for address in recipients:
+        domain = address.rpartition("@")[2].strip().lower()
+        mailer = "catcher" if catch and domain in catch and "catcher" in settings.MAILERS else "default"
+        groups.setdefault(mailer, []).append(address)
+    return groups
