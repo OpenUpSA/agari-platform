@@ -83,30 +83,13 @@ def test_the_admin_step_is_skipped_without_an_email():
     assert guard < command < end, "bootstrap_admin must sit inside the adminEmail guard"
 
 
-def test_the_admin_password_comes_from_a_secret_key():
-    script = (TEMPLATES_DIR / "migrate-job.yaml").read_text()
-    assert "AGARI_ADMIN_EMAIL" in script
-    assert re.search(
-        r"name: AGARI_ADMIN_PASSWORD\s*\n\s+valueFrom:\s*\n\s+secretKeyRef:\s*\n"
-        r'\s+name: \{\{ include "agari\.secretName" \. \}\}\n\s+key: adminPassword\n\s+optional: true',
-        script,
-    ), "a missing adminPassword must not block the Job, and it must come from the release Secret"
-    # A value in the Secret is used without extra flags; the flags exist for
-    # `existingSecret`, whose contents the chart cannot read.
-    condition = next(
-        line
-        for line in script.splitlines()
-        if line.strip().startswith("{{- if or") and "adminPassword" in line
-    )
-    assert ".Values.secret.adminPassword" in condition
-    assert ".Values.bootstrap.setPassword" in condition
-    assert ".Values.bootstrap.resetPassword" in condition
-
-
-def test_the_chart_renders_the_admin_password_key():
+def test_no_admin_password_reaches_the_deployment():
+    """There are no passwords: neither deploy path may pass one in."""
     from tests.test_settings_contract import _secret_yaml_keys
 
-    assert "adminPassword" in _secret_yaml_keys()
+    assert "AGARI_ADMIN_PASSWORD" not in (TEMPLATES_DIR / "migrate-job.yaml").read_text()
+    assert "adminPassword" not in _secret_yaml_keys()
+    assert "AGARI_ADMIN_PASSWORD" not in COMPOSE.read_text()
 
 
 def test_compose_creates_the_first_admin_the_same_way():
@@ -117,9 +100,9 @@ def test_compose_creates_the_first_admin_the_same_way():
     assert 'if [ -n "$AGARI_ADMIN_EMAIL" ]' in script, "an unset email must skip the step"
 
     environment = yaml.safe_load(COMPOSE.read_text())["services"]["migrate"]["environment"]
-    for key in ("AGARI_ADMIN_EMAIL", "AGARI_ADMIN_PASSWORD"):
-        assert key in environment, f"{key} must be passed through from the host"
-        assert environment[key] == f"${{{key}:-}}", f"{key} must default to empty, not fail"
+    assert environment["AGARI_ADMIN_EMAIL"] == "${AGARI_ADMIN_EMAIL:-}", (
+        "the email must be passed through from the host and default to empty, not fail"
+    )
 
 
 # ---------------------------------------------------------------------------

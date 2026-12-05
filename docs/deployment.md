@@ -60,7 +60,7 @@ migrate job, web and worker — with the same variable names as the chart.
 
 ```console
 cd deploy/docker
-AGARI_ADMIN_EMAIL=me@example.org AGARI_ADMIN_PASSWORD=change-me docker compose up --build
+AGARI_ADMIN_EMAIL=me@example.org docker compose up --build
 docker compose logs -f worker
 docker compose down -v                    # also drops the volumes
 ```
@@ -118,7 +118,6 @@ Two ways, never both:
 | `databasePassword` | yes | `DB_PASSWORD` |
 | `objectStorageAccessKey`, `objectStorageSecretKey` | yes | S3/MinIO credentials |
 | `elasticsearchPassword` | when `config.elasticsearch.username` is set | basic auth |
-| `keycloakClientSecret` | optional | secret for `KEYCLOAK_CLIENT_ID` (`dms`) when no per-client map is set |
 | `emailPassword` | when `config.email.username` is set | SMTP relay |
 | `sendgridApiKey` | optional | switches the mailer to SendGrid |
 | `jwtPrivateKey` | required when `config.jwt.signingAlgorithm` is `RS*` | mounted at `config.jwt.privateKeyPath` |
@@ -191,7 +190,7 @@ annotated master list and the chart README has the values mapping. The groups:
 | Database | `DATABASE_URL` **or** `DB_NAME`/`DB_USER`/`DB_PASSWORD`/`DB_HOST`/`DB_PORT`, `DB_CONN_MAX_AGE` | `DATABASE_URL` wins |
 | Object storage | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_PUBLIC_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`, `OBJECT_STORAGE_USE_SSL` | the bucket must exist (Compose bootstraps it, the chart does not) |
 | Search | `ELASTICSEARCH_URL`, `ELASTICSEARCH_INDEX`, `ELASTICSEARCH_USERNAME`, `ELASTICSEARCH_PASSWORD`, `ELASTICSEARCH_REQUEST_TIMEOUT` | unset URL ⇒ `/search/` returns `503` |
-| Auth | `JWT_SIGNING_ALGORITHM`, `JWT_ACCESS_TOKEN_LIFETIME_MINUTES`, `JWT_REFRESH_TOKEN_LIFETIME_DAYS`, `JWT_PRIVATE_KEY_PATH`, `KEYCLOAK_COMPAT_ENABLED`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_FRONTEND_CLIENT_ID`, `KEYCLOAK_TRUSTED_CLIENT_IDS`, `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_CLIENT_SECRETS`, `AGARI_ALLOW_USER_ID_HEADER`, `AGARI_SIGN_IN_LINK_RATE` | `KEYCLOAK_REALM` is read at import — changing it restarts the pods |
+| Auth | `JWT_SIGNING_ALGORITHM`, `JWT_ACCESS_TOKEN_LIFETIME_MINUTES`, `JWT_REFRESH_TOKEN_LIFETIME_DAYS`, `JWT_PRIVATE_KEY_PATH`, `AGARI_ALLOW_USER_ID_HEADER`, `AGARI_SIGN_IN_LINK_RATE`, `AGARI_SIGN_IN_LINK_IP_RATE`, `AGARI_NUM_PROXIES` | sign-in link requests are limited per address and per client IP; set `AGARI_NUM_PROXIES` to the number of proxies in front of the app so the client IP is read correctly. Throttle counters live in the process cache |
 | Email | `DEFAULT_FROM_EMAIL`, `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `SENDGRID_API_KEY` | SendGrid wins over `EMAIL_HOST`; with nothing set the console backend only logs invites |
 | Behaviour | `ALLOW_DUPLICATE_ISOLATE_IDS`, `REQUIRE_FASTA_FILE`, `AGARI_PUBLIC_DOCS`, `AGARI_EXPOSE_ADMIN_API` | see [deviations.md](deviations.md) |
 | Ops | `DJANGO_LOG_LEVEL`, `DJANGO_ADMIN_EMAIL` | JSON-ish single-line logs, each line carries `X-Request-ID` |
@@ -207,12 +206,10 @@ quotes in them, and every request is then rejected.
 
 ```console
 # create or promote the first administrator (there is no realm to import).
-# `--password-env` keeps the password out of the shell history and out of the
-# process list; without a password the account gets an unusable one and the
-# owner sets it through the invite flow.
+# There are no passwords: the administrator then signs in at /admin/login/
+# (or in the SPA) with a link emailed to this address.
 kubectl exec -it deploy/agari -- python manage.py bootstrap_admin \
-  --email me@example.org --name Ada --surname Lovelace \
-  --password-env AGARI_ADMIN_PASSWORD
+  --email me@example.org --name Ada --surname Lovelace
 
 # re-run the idempotent RBAC sync after editing the permission registry
 kubectl exec deploy/agari -- python manage.py sync_roles
@@ -222,19 +219,19 @@ curl -X POST -H "Authorization: Bearer $ADMIN" https://agari.example.org/search/
 ```
 
 `bootstrap_admin` is idempotent: run it again and it promotes the existing
-account, leaving the password alone unless `--reset-password` is passed. That
-flag overwrites the password of an account that already has one — anyone using
-the previous password is locked out — so the command prints a warning saying so,
-and it should be reserved for the case where a password really was lost. It sets
+account. `--password-env` and `--reset-password` are still accepted so older
+charts keep deploying, but they only print a warning: no account has a
+password, and the Django admin login at `/admin/login/` emails a one-time link
+to active staff accounts instead. It sets
 `is_staff` — the Unfold admin at `/admin/` requires it — and adds the
 `system-admin` group, which is what `User.is_system_admin` and
 `core.system_admin_access` are built on and which also carries the per-model
 permissions the admin itself checks (see [rbac.md](rbac.md)). A bootstrapped
 account can therefore run the whole admin without being a superuser;
 `--superuser` is only needed for the model admins of third-party apps the
-platform does not operate. `manage.py createsuperuser` also works, but with
-`--noinput` it additionally needs `DJANGO_SUPERUSER_PASSWORD` in the environment,
-and it bypasses the RBAC groups: the result is a superuser without a role.
+platform does not operate. `manage.py createsuperuser` also works, but any
+password it asks for is discarded, and it bypasses the RBAC groups: the result
+is a superuser without a role.
 
 | Task | How |
 | --- | --- |

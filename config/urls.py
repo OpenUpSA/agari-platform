@@ -37,6 +37,7 @@ from django.http import JsonResponse
 from django.urls import include, path
 
 from apps.accounts import urls as accounts_urls
+from apps.accounts.admin_sign_in import admin_login, admin_sign_in
 from apps.activity import urls as activity_urls
 from apps.core import urls as core_urls
 from apps.core.docs import RedocView, SchemaView, SwaggerView
@@ -78,6 +79,9 @@ urlpatterns = [
     path("search/", include(search_urls.urlpatterns)),
     path("invites/", include(invites_urls.urlpatterns)),
     path("activity-log/", include(activity_urls.urlpatterns)),
+    # No passwords: the admin signs in by emailed link (apps.accounts.admin_sign_in).
+    path("admin/login/", admin_login, name="admin_login"),
+    path("admin/sign-in", admin_sign_in, name="admin_sign_in"),
     # AGARI admin API must be declared before the Django admin catch-all.
     path("admin/", include(jobs_urls.admin_urlpatterns)),
     path("admin/", admin.site.urls),

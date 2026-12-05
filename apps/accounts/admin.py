@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.db.models import Count
@@ -9,16 +10,61 @@ from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin
 from unfold.contrib.filters.admin import RangeDateFilter, RelatedDropdownFilter
 from unfold.decorators import display
-from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
 from .models import User
+
+
+class UserChangeForm(forms.ModelForm):
+    """The user change form, without a password field because there are no passwords.
+
+    Unfold's ``UserChangeForm`` is not used because it always installs a
+    widget on ``password``.
+    """
+
+    class Meta:
+        model = User
+        # The admin narrows this further to the fieldsets below.
+        fields = (
+            "email",
+            "username",
+            "title",
+            "name",
+            "surname",
+            "bio",
+            "primary_organisation",
+            "preferences",
+            "attributes",
+            "accepted_terms",
+            "accepted_governance",
+            "is_active",
+            "is_staff",
+            "is_superuser",
+            "groups",
+            "user_permissions",
+        )
+
+
+class UserCreationForm(forms.ModelForm):
+    """Create an account without a password: sign-in is by emailed link."""
+
+    class Meta:
+        model = User
+        fields = ("email", "username", "name", "surname")
+
+    def save(self, commit: bool = True) -> User:
+        user = super().save(commit=False)
+        user.email = user.email.lower()
+        user.username = user.username or user.email
+        user.set_unusable_password()
+        if commit:
+            user.save()
+        return user
 
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin, ModelAdmin):
     form = UserChangeForm
     add_form = UserCreationForm
-    change_password_form = AdminPasswordChangeForm
 
     list_display = (
         "email",
@@ -46,7 +92,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     compressed_fields = True
 
     fieldsets = (
-        (None, {"fields": ("id", "email", "username", "password")}),
+        (None, {"fields": ("id", "email", "username")}),
         (_("Identity"), {"fields": ("title", "name", "surname", "bio")}),
         (_("Organisation"), {"fields": ("primary_organisation", "preferences", "attributes")}),
         (_("Governance"), {"fields": ("accepted_terms", "accepted_governance")}),
@@ -72,11 +118,19 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
             None,
             {
                 "classes": ("wide",),
-                "fields": ("email", "username", "name", "surname", "password1", "password2"),
+                "fields": ("email", "username", "name", "surname"),
             },
         ),
     )
     filter_horizontal = ("groups", "user_permissions")
+
+    def get_urls(self):
+        # No passwords exist, so there is no "change password" page.
+        return [
+            url
+            for url in super().get_urls()
+            if getattr(url, "name", "") != "auth_user_password_change"
+        ]
 
     def get_queryset(self, request):
         return (

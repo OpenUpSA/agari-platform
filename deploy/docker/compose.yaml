@@ -3,11 +3,13 @@
 # so behaviour discovered locally carries over to Kubernetes.
 #
 #   cd deploy/docker
-#   AGARI_ADMIN_EMAIL=you@example.org AGARI_ADMIN_PASSWORD=... docker compose up --build
+#   AGARI_ADMIN_EMAIL=you@example.org docker compose up --build
 #
 # The first administrator is created by the `migrate` service (see
 # `manage.py bootstrap_admin`); without AGARI_ADMIN_EMAIL nothing is created and
 # you can run it by hand: `docker compose run --rm web python manage.py bootstrap_admin --email you@example.org`.
+# There are no passwords: open http://localhost:8000/admin/login/, enter that
+# address, and the sign-in link is printed in the `web` logs (console mailer).
 #
 # The bucket is created by the `minio-init` sidecar; Elasticsearch is optional —
 # leave it out to run without search (the API degrades to 503 on /search calls).
@@ -30,9 +32,6 @@ x-app-env: &app-env
   ELASTICSEARCH_URL: http://elasticsearch:9200
   ELASTICSEARCH_INDEX: agari-index
   JWT_SIGNING_ALGORITHM: HS256
-  KEYCLOAK_COMPAT_ENABLED: "true"
-  KEYCLOAK_CLIENT_ID: dms
-  KEYCLOAK_CLIENT_SECRET: dms-secret
   EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
 
 services:
@@ -122,7 +121,6 @@ services:
     environment:
       <<: *app-env
       AGARI_ADMIN_EMAIL: ${AGARI_ADMIN_EMAIL:-}
-      AGARI_ADMIN_PASSWORD: ${AGARI_ADMIN_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

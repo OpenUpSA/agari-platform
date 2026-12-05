@@ -22,20 +22,15 @@ from apps.core.rbac import roles_for
 from .access import ORG_ADMIN_EDITABLE_FIELDS, can_manage_user, can_view_user
 from .serializers import (
     AdminUserUpdateSerializer,
-    AgariTokenObtainPairSerializer,
-    PasswordChangeSerializer,
     RefreshTokenSerializer,
     SelfProfileUpdateSerializer,
     UserCreateSerializer,
     UserSerializer,
     whoami_payload,
 )
-from .throttles import SignInLinkThrottle
+from .throttles import SignInLinkIPThrottle, SignInLinkThrottle
 from .tokens import (
     AgariRefreshToken,
-    build_id_token,
-    build_user_claims,
-    keycloak_token_payload,
 )
 
 User = get_user_model()
@@ -97,7 +92,7 @@ class SignInLinkView(AgariPermissionMixin, APIView):
     public = True
     authentication_classes: list[Any] = []
     permission_classes = [AllowAny]
-    throttle_classes = [SignInLinkThrottle]
+    throttle_classes = [SignInLinkThrottle, SignInLinkIPThrottle]
 
     def post(self, request: Request) -> Response:
         data = request.data if isinstance(request.data, dict) else {}
@@ -109,38 +104,6 @@ class SignInLinkView(AgariPermissionMixin, APIView):
 
         payload, http_status = send_sign_in_link(email=email)
         return Response(payload, status=http_status)
-
-
-class TokenObtainPairView(APIView):
-    """POST /users/token — direct login (email + password)."""
-
-    #: Public: this *is* the login.
-    public = True
-    authentication_classes: list[Any] = []
-    permission_classes = [AllowAny]
-
-    def post(self, request: Request) -> Response:
-        serializer = AgariTokenObtainPairSerializer(data=request.data, context={"request": request})
-        if not serializer.is_valid():
-            return Response(
-                {"error": "Invalid credentials", "errors": serializer.errors},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        user = serializer.user
-        data = serializer.validated_data
-        payload = keycloak_token_payload(
-            {
-                **build_user_claims(user),
-                "access_token": data["access"],
-                "refresh_token": data["refresh"],
-                "id_token": build_id_token(user),
-                "jti": str(AgariRefreshToken(data["refresh"]).get("jti", "")),
-            }
-        )
-        payload["user_id"] = str(user.pk)
-        payload["user"] = whoami_payload(user)
-        return Response(payload)
 
 
 class TokenRefreshView(AgariPermissionMixin, APIView):
@@ -420,23 +383,6 @@ class UserRolesView(AgariPermissionMixin, APIView):
                 "memberships": memberships,
             }
         )
-
-
-class PasswordChangeView(AgariPermissionMixin, APIView):
-    """POST /users/password — change your own password."""
-
-    authentication_required = True
-
-    def post(self, request: Request) -> Response:
-        serializer = PasswordChangeSerializer(data=request.data or {}, context={"request": request})
-        if not serializer.is_valid():
-            return Response(
-                {"error": "Validation failed", "errors": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        request.user.set_password(serializer.validated_data["new_password"])
-        request.user.save(update_fields=["password"])
-        return Response({"message": "Password updated successfully"})
 
 
 class UserEmailChangeView(AgariPermissionMixin, APIView):

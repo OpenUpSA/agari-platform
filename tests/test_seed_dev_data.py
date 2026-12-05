@@ -69,7 +69,7 @@ def test_it_creates_a_user_per_role_per_org(roles_synced):
 
     system_admin = User.objects.get(email="system-admin@agari.localhost")
     assert system_admin.accepted_terms
-    assert system_admin.check_password("agari-seed")
+    assert system_admin.has_usable_password() is False
     assert system_admin.has_perm("core.system_admin_access")
 
 

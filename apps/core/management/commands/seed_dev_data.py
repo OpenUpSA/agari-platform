@@ -11,8 +11,8 @@ What it creates, all idempotently (re-running is safe):
   (``nicd-org-owner@agari.localhost``, ``kemri-org-viewer@agari.localhost``);
 * one account for the global role (``system-admin@agari.localhost``) and
   one for each project role
-  (``attr-project-admin@agari.localhost``, ...), signed in by magic link or
-  the password below;
+  (``attr-project-admin@agari.localhost``, ...), signed in by emailed link
+  (there are no passwords);
 * one public project per pathogen, split across the two organisations. The
   pathogens and schemas come from the shared loader
   (``apps.pathogens.system_seed`` — the same one ``manage.py load_system``
@@ -45,8 +45,6 @@ from apps.projects.models import Project, ProjectMembership
 
 __all__ = ["Command"]
 
-DEFAULT_PASSWORD_ENV = "AGARI_SEED_PASSWORD"
-DEFAULT_PASSWORD = "agari-seed"
 
 #: ``PATHOGENS`` is re-exported from the shared system seed — existing imports
 #: of ``seed_dev_data.PATHOGENS`` (tests, seed_uat_data) keep working.
@@ -101,21 +99,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
             "--schemas-dir",
-            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", "")
-            or str(PACKAGED_SCHEMAS_DIR),
+            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", "") or str(PACKAGED_SCHEMAS_DIR),
             help=(
                 "Directory of per-pathogen JSON schemas. Defaults to "
                 "AGARI_SEED_SCHEMAS_DIR, else the schemas shipped with the "
                 "image (agari-platform/schemas)."
-            ),
-        )
-        parser.add_argument(
-            "--password-env",
-            default=DEFAULT_PASSWORD_ENV,
-            help=(
-                "Environment variable holding the password for every seeded "
-                f"user. Defaults to {DEFAULT_PASSWORD_ENV} (falls back to "
-                f"'{DEFAULT_PASSWORD}')."
             ),
         )
         parser.add_argument(
@@ -135,7 +123,6 @@ class Command(BaseCommand):
         # Groups for the global roles have to exist before anyone joins them.
         sync_roles()
 
-        password = os.environ.get(options["password_env"]) or DEFAULT_PASSWORD
         if not options["schemas_dir"]:
             # Only reachable by an explicit `--schemas-dir ""`.
             raise CommandError("No --schemas-dir given (empty string)")
@@ -143,7 +130,7 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             orgs = self._seed_organisations()
-            users = self._seed_users(password)
+            users = self._seed_users()
             self._seed_memberships(orgs, users)
             self._seed_projects(schemas_dir, orgs, users)
 
@@ -151,7 +138,7 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seeded {len(ORGANISATIONS)} organisations, {user_count} users "
-                f"(password: ${options['password_env']} or '{DEFAULT_PASSWORD}')."
+                "(sign in by emailed link)."
             )
         )
 
@@ -171,7 +158,7 @@ class Command(BaseCommand):
 
     # -- users --------------------------------------------------------------
 
-    def _seed_users(self, password: str) -> dict[str, Any]:
+    def _seed_users(self) -> dict[str, Any]:
         """``{"global": {key: user}, "org": [{key: user}, ...], "project": {...}}``.
 
         The ``org`` list is parallel to :data:`ORGANISATIONS`, so callers pair
@@ -192,10 +179,6 @@ class Command(BaseCommand):
                 },
             )
             if created:
-                # Always a usable password: the point of these accounts is that
-                # a script can sign in as each role.
-                user.set_password(password)
-                user.save(update_fields=["password"])
                 self.stdout.write(f"  user: {email}")
             return user
 
@@ -233,9 +216,7 @@ class Command(BaseCommand):
         # Pathogens + schemas come from the shared loader (what
         # `manage.py load_system` runs), so this run also refreshes any
         # schema whose JSON changed on disk.
-        pathogens = load_pathogens(
-            schemas_dir, description=DESCRIPTION, out=self.stdout.write
-        )
+        pathogens = load_pathogens(schemas_dir, description=DESCRIPTION, out=self.stdout.write)
         for stem, (name, _scientific_name) in PATHOGENS.items():
             project, created = Project.objects.get_or_create(
                 name=f"{name} reference project",

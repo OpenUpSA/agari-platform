@@ -34,9 +34,8 @@ SAMPLE_VALUES = {
 #: Endpoints that exist here and had no legacy equivalent. Anything not listed
 #: here must be traceable to a legacy route.
 ADDITIVE_PATHS = {
-    "users/token",  # replaces Keycloak's token endpoint
     "users/sign-in-link",  # the login screen's "email me a link"
-    "users/password",  # replaces the Keycloak password-change flow
+    "admin/sign-in",  # spends an admin sign-in link (there are no passwords)
     "invites/login/<token>/accept",  # replaces the Keycloak login-by-invite flow
     "admin/search/",  # Unfold's search endpoint
     "docs/",
@@ -69,11 +68,9 @@ FROZEN_PATHS = {
     "users/<user>",
     "users/<user>/hard-delete",
     "users/<user>/roles",
-    "users/token",
     "users/sign-in-link",
     "users/refresh-token",
     "users/email",
-    "users/password",
     # organisations
     "organisations/",
     "organisations/members",
@@ -244,4 +241,5 @@ def test_admin_is_mounted_under_its_legacy_prefix():
     """``/admin/`` is the Unfold UI, so ``/admin/stats`` is matched first."""
     assert resolve("/admin/stats").url_name == "stats"
     assert resolve("/admin/jobs").url_name == "job-list"
-    assert resolve("/admin/login/").url_name == "login"
+    assert resolve("/admin/login/").url_name == "admin_login"  # email link, no password
+    assert resolve("/admin/sign-in").url_name == "admin_sign_in"

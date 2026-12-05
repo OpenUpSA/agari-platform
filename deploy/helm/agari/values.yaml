@@ -97,21 +97,14 @@ migrations:
   syncRoles: true
 
 # First administrator, created by the migrate hook Job (so a fresh install is
-# usable without shell access). Idempotent: it promotes an existing account and
-# only touches the password on create or with `resetPassword: true`.
+# usable without shell access). Idempotent: it promotes an existing account.
+# There are no passwords: the administrator signs in at /admin/login/ with an
+# emailed link, so outgoing mail has to work.
 bootstrap:
   # Leave empty to skip the step entirely; there is no default administrator.
   adminEmail: ""
   adminName: ""
   adminSurname: ""
-  # Give the account a working password from `secret.adminPassword`. That value
-  # is used as soon as it is set; these flags only have to be turned on when the
-  # password comes from `existingSecret`, which the chart cannot read. When no
-  # password is available the administrator starts passwordless and sets one
-  # through the invite/magic-link flow.
-  setPassword: false
-  # Reset the password of an existing account (needs secret.adminPassword).
-  resetPassword: false
   # Also make the account a Django superuser (every model in the admin).
   superuser: false
 
@@ -167,15 +160,6 @@ config:
   allowedHosts: []
   csrfTrustedOrigins: []
   corsAllowedOrigins: []
-
-  # --- Keycloak-compatible OIDC endpoints -------------------------------
-  keycloak:
-    compatEnabled: true
-    clientId: dms
-    frontendClientId: frontend
-    trustedClientIds: "dms,frontend"
-    # Named client credentials, e.g. song / score machine clients.
-    clientSecrets: {}
 
   # --- JWT ---------------------------------------------------------------
   jwt:
@@ -251,13 +235,8 @@ secret:
   objectStorageAccessKey: ""
   objectStorageSecretKey: ""
   elasticsearchPassword: ""
-  keycloakClientSecret: ""
   emailPassword: ""
   sendgridApiKey: ""
-  # Password for `bootstrap.adminEmail`. Used whenever it is set; only leave it
-  # empty if the administrator should start passwordless (and set one through the
-  # invite flow) or if the password lives in `existingSecret`.
-  adminPassword: ""
   # RS256 signing key (PEM). Required when config.jwt.signingAlgorithm is RS*
   # (the chart refuses to render without it), ignored for HS256. With
   # existingSecret, supply it there under the key `jwt-private-key.pem`.

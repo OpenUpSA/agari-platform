@@ -233,19 +233,11 @@ def openid_configuration() -> dict[str, Any]:
         "token_endpoint": f"{issuer}/protocol/openid-connect/token",
         "introspection_endpoint": f"{issuer}/protocol/openid-connect/token/introspect",
         "userinfo_endpoint": f"{issuer}/protocol/openid-connect/userinfo",
-        "end_session_endpoint": f"{issuer}/protocol/openid-connect/logout",
         "jwks_uri": f"{issuer}/protocol/openid-connect/certs",
-        "grant_types_supported": [
-            "password",
-            "authorization_code",
-            "refresh_token",
-            "urn:ietf:params:oauth:grant-type:token-exchange",
-        ],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
         "response_types_supported": ["code", "token", "id_token"],
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256", "HS256"],
-        "token_endpoint_auth_methods_supported": [
-            "client_secret_post",
-            "client_secret_basic",
-        ],
+        # Public clients only: the grants carry their own credential.
+        "token_endpoint_auth_methods_supported": ["none"],
     }

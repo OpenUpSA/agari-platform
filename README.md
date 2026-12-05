@@ -47,7 +47,7 @@ Docker Compose (Django + PostgreSQL + MinIO + Elasticsearch + worker):
 
 ```console
 cd deploy/docker
-AGARI_ADMIN_EMAIL=me@example.org AGARI_ADMIN_PASSWORD=change-me docker compose up --build
+AGARI_ADMIN_EMAIL=me@example.org docker compose up --build
 ```
 
 The `migrate` service creates the administrator, so nothing else is needed;
@@ -71,7 +71,7 @@ All routes are served from the site root (no `/api` prefix).
 | Group | Endpoints |
 | --- | --- |
 | Health & info | `GET /info/health`, `GET /info/health/db`, `GET /info/version`, `GET /info/whoami`, `POST /info/userid`, `GET /info/permissions`, `GET /info/permissions/meta`, `POST /info/permissions/check` |
-| Login & tokens | `POST /users/sign-in-link` (emails a sign-in link; never returns it), `POST /users/token`, `POST /users/refresh-token`, `POST /users/password`, `PUT /users/email` |
+| Login & tokens | `POST /users/sign-in-link` (emails a sign-in link; never returns it), `POST /users/refresh-token`, `PUT /users/email`. There are no passwords: every sign-in, the Django admin's included (`/admin/login/`), is by emailed one-time link |
 | OIDC (Keycloak-compatible) | `GET /.well-known/openid-configuration`, `POST /protocol/openid-connect/token`, `POST /protocol/openid-connect/token/introspect`, `GET /protocol/openid-connect/userinfo`, `GET /protocol/openid-connect/certs`, `GET /magic-link` (system admins only) |
 | Users | `GET/POST /users/`, `GET/PUT/POST/DELETE /users/<id>`, `DELETE /users/<id>/hard-delete`, `GET /users/<id>/roles` |
 | Organisations | `GET/POST /organisations/`, `GET/PUT/DELETE /organisations/<id>`, `GET/POST /organisations/<id>/members`, `GET /organisations/<id>/members/<user_id>`, `DELETE /organisations/members`, `POST /organisations/<id>/owner` |
@@ -90,7 +90,7 @@ client calls both, so they must not be unified.
 ## Development
 
 ```console
-uv run pytest                     # 461 tests: RBAC, URL contract, workflows, JWT, chart
+uv run pytest                     # ~700 tests: RBAC, URL contract, workflows, JWT, chart
 uv run ruff check && uv run ruff format --check
 uv run manage.py check            # includes the AGARI RBAC/URL checks
 uv run manage.py check --deploy   # production settings

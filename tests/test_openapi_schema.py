@@ -18,8 +18,9 @@ from drf_spectacular.generators import SchemaGenerator
 from tests.test_url_contract import ADDITIVE_PATHS, FROZEN_PATHS, _concrete
 
 #: Paths that exist but are not REST endpoints: the documentation views serve
-#: the schema itself, and ``admin/search/`` belongs to the Django admin.
-UNDOCUMENTED_PATHS = {"api/schema/", "docs/", "redoc/", "admin/search/"}
+#: the schema itself, and ``admin/search/`` and ``admin/sign-in`` (an HTML
+#: page, the admin's email-link sign-in) belong to the Django admin.
+UNDOCUMENTED_PATHS = {"api/schema/", "docs/", "redoc/", "admin/search/", "admin/sign-in"}
 
 #: drf-spectacular renders a URL converter (``<uuid:project_id>``) like this.
 #: The group keeps the template in ``re.split`` output.

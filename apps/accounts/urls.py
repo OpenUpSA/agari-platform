@@ -14,11 +14,9 @@ info_urlpatterns = [
 
 #: Mounted at ``/users/``.
 user_urlpatterns = [
-    path("token", views.TokenObtainPairView.as_view(), name="token-obtain"),
     path("sign-in-link", views.SignInLinkView.as_view(), name="sign-in-link"),
     path("refresh-token", views.TokenRefreshView.as_view(), name="token-refresh"),
     path("email", views.UserEmailChangeView.as_view(), name="user-email-change"),
-    path("password", views.PasswordChangeView.as_view(), name="user-password-change"),
     path("", views.UserListCreateView.as_view(), name="user-list"),
     path("<uuid:user_id>", views.UserDetailView.as_view(), name="user-detail"),
     path("<uuid:user_id>/hard-delete", views.UserHardDeleteView.as_view(), name="user-hard-delete"),

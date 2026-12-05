@@ -27,8 +27,9 @@ class AgariJWTAuthenticationScheme(OpenApiAuthenticationExtension):
             "scheme": "bearer",
             "bearerFormat": "JWT",
             "description": (
-                "Access token from `/protocol/openid-connect/token` "
-                "or `/users/token`. The `X-User-Id` header is only accepted "
+                "Access token from `/protocol/openid-connect/token`, in exchange "
+                "for the code in an emailed sign-in link (there are no passwords). "
+                "The `X-User-Id` header is only accepted "
                 "when `AGARI_ALLOW_USER_ID_HEADER` is enabled."
             ),
         }
