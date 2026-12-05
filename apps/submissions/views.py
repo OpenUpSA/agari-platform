@@ -21,6 +21,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.request import Request
@@ -29,7 +30,8 @@ from rest_framework.views import APIView
 
 from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
-from apps.core.enums import ActivityType, FileType, IsolateStatus
+from apps.core.enums import ActivityType, FileType, IsolateStatus, Privacy
+from apps.core.rbac import accessible_project_ids
 from apps.search.backend import SearchUnavailable, get_backend
 from apps.storage import s3
 from apps.storage.keys import object_key
@@ -100,7 +102,19 @@ class ProjectScopedView(AgariPermissionMixin, APIView):
         return services.get_project(self.kwargs.get("project_id"))
 
     def get_submission(self, project) -> Submission | None:
-        return services.get_submission(project, self.kwargs.get("submission_id"))
+        """The submission named in the URL, or ``None`` when the caller may not
+        reach it: reads need :func:`services.can_see_submission`, writes
+        :func:`services.can_edit_submission`. Hidden and missing look the same
+        (404), so a submission's existence is not disclosed either."""
+        submission = services.get_submission(project, self.kwargs.get("submission_id"))
+        if submission is None:
+            return None
+        user = self.request.user
+        if self.request.method in ("GET", "HEAD", "OPTIONS"):
+            allowed = services.can_see_submission(submission, user)
+        else:
+            allowed = services.can_edit_submission(submission, user)
+        return submission if allowed else None
 
 
 # ---------------------------------------------------------------------------
@@ -120,8 +134,7 @@ class ProjectSubmissionListView(ProjectScopedView):
             return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
-            include_drafts = services.user_sees_drafts(project, request.user)
-            submissions = services.list_submissions(project, include_drafts=include_drafts)
+            submissions = services.list_submissions(project, request.user)
             return Response(
                 {
                     "project_id": str(project.pk),
@@ -202,10 +215,6 @@ class ProjectSubmissionDetailView(ProjectScopedView):
             return Response(
                 {"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND
             ), None
-        if submission.status == "draft" and not services.user_sees_drafts(project, request.user):
-            return Response(
-                {"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND
-            ), None
         return None, submission
 
     def get(self, request: Request, project_id: str, submission_id: str) -> Response:
@@ -259,7 +268,14 @@ class ProjectSubmissionDetailView(ProjectScopedView):
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
+            project_id, name = submission.project_id, submission.submission_name
             services.purge_submission(submission)
+            log_event(
+                ActivityType.SUBMISSION_DELETED,
+                project_id,
+                {"submission_id": submission_id, "submission_name": name},
+                user=request.user,
+            )
             return Response({"message": f"Submission {submission_id} deleted successfully"})
         except Exception as exc:  # noqa: BLE001
             logger.exception("Error deleting submission %s", submission_id)
@@ -284,7 +300,7 @@ class ProjectSubmissionIsolateListView(ProjectScopedView):
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
-            isolates = Isolate.objects.filter(submission_id=submission.pk).order_by("-created_at")
+            isolates = services.visible_isolates(submission, request.user).order_by("-created_at")
             return Response(
                 {
                     "submission_id": str(submission.pk),
@@ -317,7 +333,9 @@ class ProjectSubmissionIsolateDetailView(ProjectScopedView):
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
-            isolate = Isolate.objects.filter(pk=isolate_id, submission_id=submission.pk).first()
+            isolate = (
+                services.visible_isolates(submission, request.user).filter(pk=isolate_id).first()
+            )
             if isolate is None:
                 return Response({"error": "Isolate not found"}, status=status.HTTP_404_NOT_FOUND)
             return Response(IsolateSerializer(isolate).data)
@@ -655,7 +673,7 @@ class ProjectSubmissionPublishView(ProjectScopedView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        published = services.publish_isolates(submission)
+        published = services.publish_isolates(submission, request.user)
         return Response({"message": f"Submission published successfully with {published} isolates"})
 
 
@@ -674,7 +692,7 @@ class ProjectSubmissionUnpublishView(ProjectScopedView):
             # colleague's submission exists.
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        reverted = services.unpublish_isolates(submission)
+        reverted = services.unpublish_isolates(submission, request.user)
         return Response(
             {
                 "message": f"Submission unpublished successfully. {reverted} isolates "
@@ -706,6 +724,13 @@ class DownloadIsolatesView(AgariPermissionMixin, APIView):
                     status=IsolateStatus.PUBLISHED,
                     object_id__isnull=False,
                     isolate_data__isnull=False,
+                )
+                .filter(
+                    # Sequence files and row-level metadata: public projects,
+                    # or projects the caller belongs to. Isolates outside that
+                    # set are treated as if they did not exist.
+                    Q(submission__project__privacy=Privacy.PUBLIC)
+                    | Q(submission__project_id__in=accessible_project_ids(request.user))
                 )
                 .select_related("submission__project")
                 .order_by("tsv_row")
@@ -756,12 +781,23 @@ class DownloadQueryView(AgariPermissionMixin, APIView):
             return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            from apps.search.views import apply_access_filter, normalize_client_query
+            from apps.search.views import (
+                QueryNotAllowed,
+                apply_access_filter,
+                normalize_client_query,
+                validate_client_query,
+            )
 
             try:
-                results = get_backend().search(
-                    apply_access_filter(normalize_client_query(body), request.user)
-                )
+                query = normalize_client_query(body)
+                if not isinstance(query, dict):
+                    raise QueryNotAllowed("Invalid query body")
+                validate_client_query(query)
+            except (QueryNotAllowed, TypeError, ValueError) as exc:
+                return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                results = get_backend().search(apply_access_filter(query, request.user, rows=True))
             except SearchUnavailable as exc:
                 return Response(
                     {"error": f"Download error: {exc}"},

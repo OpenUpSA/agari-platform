@@ -499,6 +499,44 @@ def test_validate_records_schema_errors_instead_of_failing(
     assert isolate.error
 
 
+def test_validate_flags_a_duplicate_isolate_id_within_the_tsv(
+    api, writes, authenticate, contributor, submission, object_store, settings
+):
+    """UAT SUBM-05: two rows with one isolate ID are both reported, even when
+    the deployment allows an ID that already exists in another submission."""
+    settings.ALLOW_DUPLICATE_ISOLATE_IDS = True
+    authenticate(contributor)
+    duplicated = (
+        "isolate_id\tsample_id\tcollection_date\tfasta_file_name\tfasta_header_name\n"
+        "ISO-1\tSAMPLE-1\t2024-03-05\tsequences.fa\tISO-1\n"
+        "ISO-1\tSAMPLE-2\t2024-03-06\tsequences.fa\tISO-1\n"
+        "ISO-2\tSAMPLE-3\t2024-03-07\tsequences.fa\tISO-2\n"
+    )
+    api.post(
+        f"{writes}/{submission.pk}/upload2",
+        {"file": upload("isolates.tsv", duplicated)},
+        format="multipart",
+    )
+    api.post(
+        f"{writes}/{submission.pk}/upload2",
+        {"file": upload("sequences.fa", FASTA)},
+        format="multipart",
+    )
+
+    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+
+    assert response.status_code == 200, response.data
+    assert response.data["schema_errors"] == 2
+    flagged = {
+        row.tsv_row: row.error
+        for row in Isolate.objects.filter(submission=submission, status=IsolateStatus.ERROR)
+    }
+    assert set(flagged) == {1, 2}
+    assert flagged[1][0]["field"] == "isolate_id"
+    assert "row(s) 2" in flagged[1][0]["message"]
+    assert Isolate.objects.get(submission=submission, tsv_row=3).status != IsolateStatus.ERROR
+
+
 def test_validate_reports_a_missing_fasta_header(
     api, writes, authenticate, contributor, submission, object_store
 ):

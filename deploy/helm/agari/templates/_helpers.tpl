@@ -170,8 +170,6 @@ KEYCLOAK_CLIENT_ID: {{ .Values.config.keycloak.clientId | quote }}
 KEYCLOAK_FRONTEND_CLIENT_ID: {{ .Values.config.keycloak.frontendClientId | quote }}
 KEYCLOAK_TRUSTED_CLIENT_IDS: {{ .Values.config.keycloak.trustedClientIds | quote }}
 KEYCLOAK_CLIENT_SECRETS: {{ .Values.config.keycloak.clientSecrets | toJson | quote }}
-KEYCLOAK_SERVICE_ACCOUNT_ROLE: {{ .Values.config.keycloak.serviceAccountRole | quote }}
-KEYCLOAK_SERVICE_ACCOUNT_ROLES: {{ .Values.config.keycloak.serviceAccountRoles | quote }}
 # --- object storage -------------------------------------------------------
 OBJECT_STORAGE_ENDPOINT: {{ .Values.config.objectStorage.endpoint | quote }}
 OBJECT_STORAGE_PUBLIC_ENDPOINT: {{ .Values.config.objectStorage.publicEndpoint | quote }}

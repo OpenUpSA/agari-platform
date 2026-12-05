@@ -17,8 +17,10 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
-from apps.core.enums import ProjectRole
+from apps.core.enums import ActivityType, ProjectRole
+from apps.core.rbac import PermissionEngine, accessible_project_ids
 from apps.core.utils import first_error_message
 from apps.pathogens.models import Pathogen
 
@@ -41,19 +43,21 @@ def _project_queryset():
 
 
 def visible_projects(user: Any):
-    """The projects ``user`` is allowed to list.
+    """The projects ``user`` is allowed to list and open.
 
-    Mirrors the legacy ``WHERE`` clause: public and semi-private projects are
-    always visible; private projects are visible only inside the caller's
-    organisation. Anonymous callers see the two public visibilities.
+    Public projects are visible to everyone. Private and semi-private projects
+    are visible to their members and to people holding a full role (owner,
+    admin, contributor, viewer) in their organisation — see
+    ``apps.core.rbac.accessible_project_ids``. Semi-private data still reaches
+    everyone as aggregates on the dashboard (UAT RBAC-05/06), but its project
+    page is for members. An ``org-partial`` membership and a stale
+    ``primary_organisation`` grant nothing.
     """
     queryset = _project_queryset()
-    if getattr(user, "is_authenticated", False) and user.organisation_ids():
-        return queryset.filter(
-            Q(privacy__in=["public", "semi-private"])
-            | Q(organisation_id__in=user.organisation_ids())
-        )
-    return queryset.filter(privacy__in=["public", "semi-private"])
+    public = Q(privacy="public")
+    if getattr(user, "is_authenticated", False):
+        return queryset.filter(public | Q(pk__in=accessible_project_ids(user)))
+    return queryset.filter(public)
 
 
 class ProjectListCreateView(AgariPermissionMixin, APIView):
@@ -136,14 +140,15 @@ class ProjectListCreateView(AgariPermissionMixin, APIView):
         if not request.data:
             return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-        organisation = request.user.primary_organisation or _first_membership_organisation(
-            request.user
-        )
+        organisation = _organisation_for_new_project(request.user)
         if organisation is None:
             return Response(
                 {"error": "User does not belong to any organization"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # The role that let the request through may be held in another
+        # organisation: the project must land in one where it is held.
+        self.enforce_permission(request, organisation, permission="create_project")
 
         name = request.data.get("name")
         pathogen_id = request.data.get("pathogen_id")
@@ -185,6 +190,12 @@ class ProjectListCreateView(AgariPermissionMixin, APIView):
                 user=request.user, project=project, role=ProjectRole.ADMIN
             )
 
+        log_event(
+            ActivityType.PROJECT_CREATED,
+            organisation.pk if organisation else project.pk,
+            {"project_id": project.pk, "project_name": project.name, "privacy": privacy},
+            user=request.user,
+        )
         return Response(
             {"message": "Project created successfully", "project": ProjectSerializer(project).data},
             status=status.HTTP_201_CREATED,
@@ -254,12 +265,24 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        previous_privacy = project.privacy
         for field, value in updates.items():
             setattr(project, field, value)
         project.save()
 
         if "privacy" in updates:
             _sync_project_privacy(project)
+            if updates["privacy"] != previous_privacy:
+                log_event(
+                    ActivityType.PROJECT_PRIVACY,
+                    project.pk,
+                    {
+                        "project_name": project.name,
+                        "previous_privacy": previous_privacy,
+                        "new_privacy": project.privacy,
+                    },
+                    user=request.user,
+                )
 
         return Response(
             {
@@ -276,6 +299,7 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
             if project is None:
                 return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
             name = project.name
+            _log_project_deleted(project, request.user, hard=True)
             project.hard_delete()
             return Response(
                 {"message": f'Project "{name}" permanently deleted', "delete_type": "hard"}
@@ -288,6 +312,7 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         name = project.name
+        _log_project_deleted(project, request.user, hard=False)
         project.delete()
         return Response(
             {"message": f'Project "{name}" deleted (can be restored)', "delete_type": "soft"}
@@ -391,6 +416,12 @@ class ProjectUsersView(AgariPermissionMixin, APIView):
             from .services import add_project_member
 
             add_project_member(project, user, role)
+            log_event(
+                ActivityType.USER_ADDED,
+                project.pk,
+                {"email": user.email, "role": role},
+                user=request.user,
+            )
             return Response(f"User role updated for project {project.pk}")
 
         from apps.invites.services import issue_project_invite
@@ -427,6 +458,13 @@ class ProjectUserDetailView(AgariPermissionMixin, APIView):
         removed_roles = [membership.role for membership in memberships]
         for membership in memberships:
             membership.soft_delete()
+        removed = memberships[0].user
+        log_event(
+            ActivityType.PROJECT_USER_DELETED,
+            project.pk,
+            {"email": removed.email, "removed_roles": removed_roles},
+            user=request.user,
+        )
 
         return Response(
             {
@@ -467,8 +505,40 @@ class ProjectMemberDetailView(AgariPermissionMixin, APIView):
         return Response(ProjectMemberSerializer(membership).data)
 
 
+def _log_project_deleted(project: Project, user, *, hard: bool) -> None:
+    """Organisation-level record of a deleted project (UAT PROJ-04/PROF-04)."""
+    log_event(
+        ActivityType.PROJECT_DELETED,
+        project.organisation_id or project.pk,
+        {
+            "project_id": project.pk,
+            "project_name": project.name,
+            "delete_type": "hard" if hard else "soft",
+        },
+        user=user,
+    )
+
+
 def _live_project(project_id: str) -> Project | None:
     return _project_queryset().filter(pk=project_id).first()
+
+
+def _organisation_for_new_project(user):
+    """The primary organisation if the user may create projects there, else the
+    first organisation where they may; failing both, the primary or first
+    membership organisation (the caller's permission check then refuses it)."""
+    engine = PermissionEngine(user)
+    fallback = user.primary_organisation or _first_membership_organisation(user)
+    if fallback is not None and engine.check("create_project", fallback).granted:
+        return fallback
+    for membership in (
+        user.organisation_memberships.filter(deleted_at__isnull=True)
+        .select_related("organisation")
+        .order_by("created_at")
+    ):
+        if engine.check("create_project", membership.organisation).granted:
+            return membership.organisation
+    return fallback
 
 
 def _first_membership_organisation(user):

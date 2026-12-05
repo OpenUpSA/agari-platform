@@ -176,11 +176,6 @@ config:
     trustedClientIds: "dms,frontend"
     # Named client credentials, e.g. song / score machine clients.
     clientSecrets: {}
-    # Role granted to the service account that a `client_credentials` request
-    # signs in as, and per-client overrides ({"dms": ["agari-service-account"]}
-    # or "dms=agari-service-account,song=score-reader").
-    serviceAccountRole: agari-service-account
-    serviceAccountRoles: ""
 
   # --- JWT ---------------------------------------------------------------
   jwt:

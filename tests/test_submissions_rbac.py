@@ -1,11 +1,9 @@
 """Submission RBAC matrices: deletion, unpublishing, draft visibility, semi-private.
 
 Ported from the legacy Flask suite (``agari-folio/test/test_submissions_rbac.py``),
-whose scenarios were the contract for submission authorisation. One behaviour
-deliberately differs from the legacy rules and is pinned here as it now stands:
-
-* drafts are visible to *every* project member (the legacy rule showed them to
-  the creator and project admins only).
+whose scenarios were the contract for submission authorisation. Draft
+visibility follows the UAT RBAC matrix: contributors see and act on their own
+drafts, viewers see none, project admins and org owners/admins see all.
 
 Everything else mirrors the old expectations: strangers on a private or
 semi-private project see nothing, viewers may read but never write, and only
@@ -109,37 +107,77 @@ def viewer(project, user_factory):
 # ---------------------------------------------------------------------------
 # Draft visibility
 # ---------------------------------------------------------------------------
-def test_a_contributor_sees_the_drafts_of_every_project_member(
+def test_a_contributor_sees_only_their_own_drafts(
     api, authenticate, contributor, base, submission, other_submission
 ):
-    """Legacy showed contributors only their own drafts.
-
-    The platform rule is that drafts are internal to the project team: any
-    project member sees every draft of the project they run.
-    """
+    """UAT RBAC matrix: a Contributor views their own drafts, not other people's."""
     authenticate(contributor)
 
     response = api.get(base)
 
     assert response.status_code == 200
-    assert sorted(_names(response)) == ["Batch 1", "Colleague batch"]
-    assert {row["status"] for row in response.data["submissions"]} == {SubmissionStatus.DRAFT}
+    assert _names(response) == ["Batch 1"]
+    assert api.get(f"{base}/{other_submission.pk}").status_code == 404
 
 
-def test_a_viewer_sees_drafts_of_their_project(api, authenticate, viewer, base, submission):
-    """Viewers hold ``view_project_submissions``, so drafts come with it.
+def test_a_contributor_cannot_touch_someone_elses_draft(
+    api, authenticate, contributor, base, writes, other_submission
+):
+    """Publishing, renaming, validating or deleting another contributor's draft."""
+    authenticate(contributor)
+    pk = other_submission.pk
 
-    The legacy rule hid drafts from viewers entirely; the platform treats
-    draft visibility as a property of project membership.
-    """
+    assert api.post(f"{writes}/{pk}/publish2").status_code == 404
+    assert api.put(f"{base}/{pk}", {"submission_name": "x"}, format="json").status_code == 404
+    assert api.post(f"{writes}/{pk}/validate2").status_code == 404
+    assert api.delete(f"{base}/{pk}").status_code == 404
+    assert Submission.objects.filter(pk=pk, submission_name="Colleague batch").exists()
+
+
+def test_a_viewer_sees_no_drafts(api, authenticate, viewer, base, writes, submission):
+    """UAT RBAC matrix: a Viewer sees published data only."""
     authenticate(viewer)
 
     listing = api.get(base)
     assert listing.status_code == 200
-    assert _names(listing) == ["Batch 1"]
+    assert _names(listing) == []
+    assert api.get(f"{base}/{submission.pk}").status_code == 404
+    assert api.get(f"{writes}/{submission.pk}/isolates").status_code == 404
 
-    detail = api.get(f"{base}/{submission.pk}")
-    assert detail.status_code == 200
+
+def test_a_viewer_sees_published_submissions(api, authenticate, viewer, base, submission):
+    _make_published(submission)
+    authenticate(viewer)
+
+    assert _names(api.get(base)) == ["Batch 1"]
+    assert api.get(f"{base}/{submission.pk}").status_code == 200
+
+
+def test_a_project_admin_sees_and_publishes_any_draft(
+    api, authenticate, project_admin, base, other_submission
+):
+    authenticate(project_admin)
+
+    assert _names(api.get(base)) == ["Colleague batch"]
+    assert api.get(f"{base}/{other_submission.pk}").status_code == 200
+
+
+def test_an_org_contributor_lists_their_own_submissions(
+    api, authenticate, organisation, base, user_factory, submission
+):
+    from apps.core.enums import OrgRole
+    from tests.conftest import add_org_member
+
+    org_contributor = user_factory("org-contributor@example.org")
+    add_org_member(organisation, org_contributor, OrgRole.CONTRIBUTOR)
+    authenticate(org_contributor)
+    created = api.post(base, {"submission_name": "Org batch"}, format="json")
+    assert created.status_code == 201
+
+    listing = api.get(base)
+
+    assert listing.status_code == 200
+    assert _names(listing) == ["Org batch"], "their own draft, not the contributor's"
 
 
 def test_an_org_manager_sees_drafts_of_an_org_project(
@@ -351,11 +389,21 @@ def test_members_use_a_semi_private_project_exactly_like_a_private_one(
     assert detail.status_code == 200
 
 
-def test_a_semi_private_project_is_listable_in_the_project_directory(api, project):
-    """The directory (unlike the data) shows semi-private projects to anyone."""
+def test_a_semi_private_project_is_for_members_only(
+    api, authenticate, project, plain_user, project_admin
+):
+    """UAT RBAC-05/06: semi-private project pages are limited to members; the
+    aggregated data reaches everyone through the dashboard instead."""
     project.privacy = Privacy.SEMI_PRIVATE
     project.save(update_fields=["privacy"])
 
-    payload = api.get("/projects/").json()
+    def listed() -> bool:
+        payload = api.get("/projects/").json()
+        return any(item["id"] == str(project.pk) for item in payload["projects"])
 
-    assert any(item["id"] == str(project.pk) for item in payload["projects"])
+    assert not listed(), "anonymous"
+    authenticate(plain_user)
+    assert not listed(), "signed in, no role"
+    assert api.get(f"/projects/{project.pk}").status_code in (403, 404)
+    authenticate(project_admin)
+    assert listed(), "member"

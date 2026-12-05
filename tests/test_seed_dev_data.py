@@ -59,14 +59,13 @@ def test_it_creates_a_user_per_role_per_org(roles_synced):
     # Global and project roles: a single account each, bare role key.
     for key in (
         "system-admin",
-        "agari-service-account",
         "attr-project-admin",
         "attr-project-contributor",
         "attr-project-viewer",
     ):
         assert f"{key}@agari.localhost" in emails
-    # 4 org roles x 2 orgs + 2 global + 3 project.
-    assert len(emails) == 8 + 2 + 3
+    # 4 org roles x 2 orgs + 1 global + 3 project.
+    assert len(emails) == 8 + 1 + 3
 
     system_admin = User.objects.get(email="system-admin@agari.localhost")
     assert system_admin.accepted_terms

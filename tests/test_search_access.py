@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import pytest
 
-from apps.core.enums import Privacy
+from apps.core.enums import Privacy, SubmissionStatus
+from apps.submissions.models import Submission
+from tests.conftest import add_project_member
 
 pytestmark = pytest.mark.django_db
 
@@ -37,9 +39,16 @@ def test_a_strangers_search_excludes_private_projects(
     assert response.status_code == 200
     body = str(search.search_body)
     assert str(project.pk) not in body, "a private project must leave a stranger's filter"
-    # Fails closed to the open visibilities only — nothing role-based.
+    # Fails closed to published public documents: this query returns rows.
     access = search.search_body["query"]["bool"]["filter"]
-    assert access == {"terms": {"visibility": ["public", "semi-private"]}}
+    assert access == {
+        "bool": {
+            "filter": [
+                {"term": {"status": "published"}},
+                {"terms": {"visibility": ["public"]}},
+            ]
+        }
+    }
 
 
 def test_a_project_member_searches_their_private_project(
@@ -64,18 +73,65 @@ def test_an_org_manager_searches_the_projects_of_their_org(
     assert str(project.pk) in str(search.search_body)
 
 
-def test_a_semi_private_project_is_open_to_every_searcher(
+def test_semi_private_records_stay_with_members_but_count_for_everyone(
     api, authenticate, plain_user, project, search
 ):
-    """Semi-private documents are admitted through their visibility, not a role."""
+    """UAT RBAC-06: semi-private rows are for members; aggregations (the
+    dashboard) include semi-private data for everyone."""
     project.privacy = Privacy.SEMI_PRIVATE
     project.save(update_fields=["privacy"])
     authenticate(plain_user)
 
-    response = api.post("/search/", {"query": {"match_all": {}}})
+    api.post("/search/", {"query": {"match_all": {}}})
+    assert "semi-private" not in str(search.search_body), "a row query"
 
-    assert response.status_code == 200
-    assert "semi-private" in str(search.search_body)
+    api.post("/search/", {"size": 0, "aggs": {"c": {"terms": {"field": "country"}}}})
+    assert "semi-private" in str(search.search_body), "an aggregation-only query"
+
+    api.post(
+        "/search/",
+        {"size": 0, "aggs": {"c": {"terms": {"field": "x"}, "aggs": {"h": {"top_hits": {}}}}}},
+    )
+    assert "semi-private" not in str(search.search_body), "top_hits returns rows"
+
+
+def test_a_contributor_searches_their_own_drafts_only(
+    api, authenticate, project, user_factory, search
+):
+    """The submission page reads a draft's isolates through search, so a
+    contributor's own drafts are admitted by submission; other people's drafts
+    and the project's drafts as a whole are not (UAT SUBM-06)."""
+    contributor = user_factory("contrib@example.org")
+    add_project_member(project, contributor, "project-contributor")
+    other = user_factory("other@example.org")
+    add_project_member(project, other, "project-contributor")
+    mine = Submission.objects.create(project=project, submission_name="Mine", user=contributor)
+    theirs = Submission.objects.create(project=project, submission_name="Theirs", user=other)
+    published = Submission.objects.create(
+        project=project,
+        submission_name="Done",
+        user=contributor,
+        status=SubmissionStatus.PUBLISHED,
+    )
+    authenticate(contributor)
+
+    api.post("/search/", {"query": {"match_all": {}}})
+
+    body = str(search.search_body)
+    assert str(mine.pk) in body
+    assert str(theirs.pk) not in body
+    assert str(published.pk) not in body, "published rows come through the published clause"
+
+
+def test_a_viewer_gets_no_draft_clause(api, authenticate, project, user_factory, search):
+    viewer = user_factory("viewer@example.org")
+    add_project_member(project, viewer, "project-viewer")
+    draft = Submission.objects.create(project=project, submission_name="Old", user=viewer)
+    authenticate(viewer)
+
+    api.post("/search/", {"query": {"match_all": {}}})
+
+    assert str(draft.pk) not in str(search.search_body)
 
 
 def test_the_access_filter_joins_a_callers_bool_query(

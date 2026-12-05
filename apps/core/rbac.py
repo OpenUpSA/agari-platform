@@ -24,9 +24,7 @@ Evaluation order:
 2. ``view_project_submissions`` on a ``public`` project -> grant to any
    authenticated user (implicit viewer).
 3. **Global roles** -> a global role held through Django group membership grants
-   site-wide. This step is what makes a
-   global registry role (``agari-service-account``) effective without an
-   organisation or project to scope it to. Scoped roles
+   site-wide, without an organisation or project to scope it to. Scoped roles
    (``agari-org-*`` / ``attr-project-*``) are never granted this way — their
    backing group is only a projection of the membership rows below.
 4. Organisation roles -> the user must be a member of the *resource's*
@@ -48,9 +46,11 @@ from .enums import (
     ORG_IDENTIFIER_TO_MEMBERSHIP,
     ORG_ROLE_KEYS,
     PROJECT_ROLE_KEYS,
+    OrgRole,
     Privacy,
     ProjectRole,
     Role,
+    SubmissionStatus,
 )
 from .permissions import (
     PERMISSIONS,
@@ -276,51 +276,138 @@ def user_attributes(user: Any) -> dict[str, list[str]]:
     }
 
 
+def _live_project_member_ids(user: Any) -> set[str]:
+    ProjectMembership = apps.get_model("projects", "ProjectMembership")  # noqa: N806
+    return {
+        str(pk)
+        for pk in ProjectMembership.objects.filter(user=user, deleted_at__isnull=True).values_list(
+            "project_id", flat=True
+        )
+    }
+
+
+def _projects_of_organisations(organisation_ids: list[Any]) -> set[str]:
+    if not organisation_ids:
+        return set()
+    Project = apps.get_model("projects", "Project")  # noqa: N806
+    return {
+        str(pk)
+        for pk in Project.objects.filter(
+            organisation_id__in=organisation_ids, deleted_at__isnull=True
+        ).values_list("pk", flat=True)
+    }
+
+
+def _organisation_ids_with_roles(user: Any, roles: list[str] | None) -> list[Any]:
+    """Live memberships only, optionally limited to ``roles``.
+
+    ``primary_organisation`` is deliberately not consulted: it is set when a
+    person first joins and is never cleared, so it outlives the membership.
+    """
+    OrganisationMembership = apps.get_model(  # noqa: N806
+        "organisations", "OrganisationMembership"
+    )
+    rows = OrganisationMembership.objects.filter(user=user, deleted_at__isnull=True)
+    if roles is not None:
+        rows = rows.filter(role__in=roles)
+    return list(rows.values_list("organisation_id", flat=True))
+
+
+def _all_project_ids() -> list[str]:
+    Project = apps.get_model("projects", "Project")  # noqa: N806
+    return [
+        str(pk)
+        for pk in Project.objects.filter(deleted_at__isnull=True)
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    ]
+
+
+#: Organisation roles that see every project their organisation owns.
+#: ``org-partial`` is missing on purpose: it is the membership a project invite
+#: adds so the organisation shows in the person's profile, and it grants only
+#: the projects they were invited to.
+ORG_WIDE_VISIBILITY_ROLES: tuple[str, ...] = (
+    OrgRole.OWNER,
+    OrgRole.ADMIN,
+    OrgRole.CONTRIBUTOR,
+    OrgRole.VIEWER,
+)
+
+
 def accessible_project_ids(user: Any) -> list[str]:
     """Projects ``user`` may see, as strings.
 
     The union of two sets:
 
     * projects the user is a member of, whatever their role;
-    * projects belonging to an organisation the user is a member of — which is
-      how an ``org-viewer`` sees everything their organisation owns.
+    * projects belonging to an organisation where the user holds a full
+      organisation role (owner, admin, contributor, viewer) — which is how an
+      ``org-viewer`` sees everything their organisation owns. A partial member
+      sees only the projects they belong to.
 
-    A system administrator sees every project. Used by the search access filter,
-    where an incomplete list means data leaks, so it is deliberately generous.
+    A system administrator sees every project. Used by the search access filter
+    and the download endpoints.
     """
     if not getattr(user, "is_authenticated", False):
         return []
-
     if getattr(user, "is_system_admin", False):
-        Project = apps.get_model("projects", "Project")  # noqa: N806
-        return [
-            str(pk)
-            for pk in Project.objects.filter(deleted_at__isnull=True)
-            .order_by("pk")
-            .values_list("pk", flat=True)
-        ]
+        return _all_project_ids()
+    org_ids = _organisation_ids_with_roles(user, list(ORG_WIDE_VISIBILITY_ROLES))
+    return sorted(_live_project_member_ids(user) | _projects_of_organisations(org_ids))
 
+
+def draft_project_ids(user: Any) -> list[str]:
+    """Projects whose unpublished data ``user`` may see in full.
+
+    The project's admins and its organisation's owners and admins (RBAC
+    matrix: "View sample data from all drafts"); see
+    ``apps.submissions.services.sees_all_drafts``. Contributors' own drafts are
+    :func:`own_draft_submission_ids`.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return []
+    if getattr(user, "is_system_admin", False):
+        return _all_project_ids()
     ProjectMembership = apps.get_model("projects", "ProjectMembership")  # noqa: N806
-    Project = apps.get_model("projects", "Project")  # noqa: N806
+    administered = {
+        str(pk)
+        for pk in ProjectMembership.objects.filter(
+            user=user, role=ProjectRole.ADMIN, deleted_at__isnull=True
+        ).values_list("project_id", flat=True)
+    }
+    org_ids = _organisation_ids_with_roles(user, [OrgRole.OWNER, OrgRole.ADMIN])
+    return sorted(administered | _projects_of_organisations(org_ids))
 
-    direct = ProjectMembership.objects.filter(user=user, deleted_at__isnull=True).values_list(
-        "project_id", flat=True
-    )
 
-    organisation_ids = list(
-        apps.get_model("organisations", "OrganisationMembership")  # noqa: N806
-        .objects.filter(user=user, deleted_at__isnull=True)
-        .values_list("organisation_id", flat=True)
-    )
-    via_organisation = (
-        Project.objects.filter(
-            organisation_id__in=organisation_ids, deleted_at__isnull=True
-        ).values_list("pk", flat=True)
-        if organisation_ids
-        else []
-    )
+def own_draft_submission_ids(user: Any) -> list[str]:
+    """Unpublished submissions ``user`` created and may still work on.
 
-    return sorted({str(pk) for pk in list(direct) + list(via_organisation)})
+    The contributor's half of the drafts rule (RBAC matrix: contributors see
+    their own drafts): the submission page reads a draft's isolates through
+    search, so the search filter admits these alongside
+    :func:`draft_project_ids`. A creator who can no longer upload to the
+    project (say, downgraded to viewer) is left out, as in
+    ``apps.submissions.services.owns_submission``.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return []
+    from apps.submissions.services import may_upload  # noqa: PLC0415 - avoids an import cycle
+
+    Submission = apps.get_model("submissions", "Submission")  # noqa: N806
+    drafts = (
+        Submission.objects.filter(user_id=user.pk)
+        .exclude(status=SubmissionStatus.PUBLISHED)
+        .select_related("project")
+    )
+    allowed: dict[Any, bool] = {}
+    ids: list[str] = []
+    for submission in drafts:
+        if submission.project_id not in allowed:
+            allowed[submission.project_id] = may_upload(submission.project, user)
+        if allowed[submission.project_id]:
+            ids.append(str(submission.pk))
+    return sorted(ids)
 
 
 # ---------------------------------------------------------------------------

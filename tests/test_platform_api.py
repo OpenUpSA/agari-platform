@@ -8,7 +8,9 @@ to the client.
 
 from __future__ import annotations
 
+import html
 import json
+import re
 import uuid
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
@@ -40,6 +42,23 @@ def _login(api, email, password=None):
 
 def _token_from_link(link: str) -> str:
     return parse_qs(urlparse(link).query)["token"][0]
+
+
+def _mailed_link(to: str) -> str:
+    """The newest link mailed to ``to`` — the only place a link may appear.
+
+    API responses never carry links (whoever holds one signs in as the
+    recipient), so tests read them out of the locmem outbox like a user would.
+    """
+    from django.core import mail
+
+    for message in reversed(mail.outbox):
+        if to in message.to:
+            for url in re.findall(r"https?://[^\s\"'<>]+", message.body):
+                url = html.unescape(url)
+                if "token=" in url:
+                    return url
+    raise AssertionError(f"no link was mailed to {to}")
 
 
 @pytest.fixture
@@ -267,134 +286,23 @@ def test_an_unsupported_grant_type_is_rejected(api):
     assert response.json()["error"] == "unsupported_grant_type"
 
 
-# ---------------------------------------------------------------------------
-# client credentials: the service account a machine token signs in as
-# ---------------------------------------------------------------------------
-
-
-def test_client_credentials_signs_in_as_the_clients_service_account(api, roles_synced):
-    response = api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"})
-
-    assert response.status_code == 200
-    payload = response.json()
-    # Without a ``sub`` the token cannot authenticate anything at all.
-    assert payload["sub"]
-    assert payload["preferred_username"] == "service-account-dms"
-    assert payload["email"] == "service-account-dms@service-accounts.invalid"
-    assert payload["token_type"] == "Bearer"
-    # A machine token is not an interactive session, so there is no ID token.
-    assert payload["id_token"] == ""
-
-
-def test_the_service_account_token_authenticates_as_the_service_account(api, roles_synced):
-    access_token = api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"}).json()[
-        "access_token"
-    ]
-
-    response = api.get("/info/whoami", HTTP_AUTHORIZATION=f"Bearer {access_token}")
-
-    assert response.status_code == 200
-    assert response.json()["username"] == "service-account-dms"
-
-
-def test_the_service_account_holds_the_registry_role(api, roles_synced):
-    """Its permissions come from the registry, like any other account."""
-    from apps.accounts.service_accounts import service_account_username
-    from apps.core.enums import Role
-
-    api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"})
-
-    user = User.objects.get(username=service_account_username("dms"))
-    assert user.is_service_account is True
-    assert set(user.groups.values_list("name", flat=True)) == {str(Role.SERVICE_ACCOUNT)}
-    assert user.has_perm("core.create_user")
-
-
-def test_the_service_account_can_create_users(api, roles_synced):
-    """``POST /users/`` is what the React login screen calls first."""
-    access_token = api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"}).json()[
-        "access_token"
-    ]
+def test_machine_sign_in_is_not_offered(api, settings):
+    """There are no machine accounts: ``client_credentials`` is refused even
+    for a trusted client id that presents a secret."""
+    settings.KEYCLOAK_TRUSTED_CLIENT_IDS = ["dms", "agari-frontend"]
+    settings.KEYCLOAK_CLIENT_SECRETS = {"dms": "dms-secret"}
 
     response = api.post(
-        "/users/",
-        {"email": "invited@example.org", "redirect_uri": "https://app.example.org"},
-        HTTP_AUTHORIZATION=f"Bearer {access_token}",
+        LOGIN,
+        {"grant_type": "client_credentials", "client_id": "dms", "client_secret": "dms-secret"},
     )
-
-    assert response.status_code == 200, response.data
-    assert "code=" in response.json()["link"]
-
-
-def test_the_service_account_role_can_be_overridden_per_client(api, roles_synced, settings):
-    """A client may be pointed at any global role, including a custom one."""
-    from apps.core.models import RoleDefinition
-
-    role = RoleDefinition.objects.create(key="spa-service", name="SPA service")
-    group = Group.objects.create(name="spa-service")
-    role.group = group
-    role.save(update_fields=["group", "updated_at"])
-
-    settings.KEYCLOAK_SERVICE_ACCOUNT_ROLES = {"dms": ["spa-service"]}
-
-    api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"})
-
-    user = User.objects.get(username="service-account-dms")
-    assert set(user.groups.values_list("name", flat=True)) == {"spa-service"}
-
-
-def test_client_credentials_requires_a_client_id(api):
-    response = api.post(LOGIN, {"grant_type": "client_credentials"})
 
     assert response.status_code == 400
-    assert response.json()["error"] == "invalid_client"
-
-
-def test_a_client_whose_service_account_is_taken_is_refused(api, roles_synced, user_factory):
-    """A human holding the derived username must not be signed in as a machine."""
-    user_factory("human@example.org", username="service-account-dms")
-
-    response = api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"})
-
-    assert response.status_code == 500
-    assert response.json()["error"] == "server_error"
-
-
-def test_service_accounts_are_hidden_from_the_user_directory(
-    api, authenticate, system_admin, roles_synced
-):
-    service_account_email = "service-account-dms@service-accounts.invalid"
-    api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"})
-    authenticate(system_admin)
-
-    listing = api.get("/users/").json()
-    search = api.get("/users/?search=service-account").json()
-    lookup = api.post("/info/userid", {"email": service_account_email})
-
-    assert service_account_email not in {row["email"] for row in listing}
-    assert search == []
-    assert lookup.status_code == 404
-
-
-def test_a_machine_account_cannot_be_sent_a_sign_in_link(api, roles_synced):
-    from apps.accounts.service_accounts import SERVICE_ACCOUNT_DOMAIN
-
-    access_token = api.post(LOGIN, {"grant_type": "client_credentials", "client_id": "dms"}).json()[
-        "access_token"
-    ]
-    headers = {"HTTP_AUTHORIZATION": f"Bearer {access_token}"}
-    body = {"redirect_uri": "https://app.example.org"}
-
-    existing = api.post(
-        "/users/", {"email": f"service-account-dms@{SERVICE_ACCOUNT_DOMAIN}", **body}, **headers
+    assert response.json()["error"] == "unsupported_grant_type"
+    assert (
+        "client_credentials"
+        not in api.get("/.well-known/openid-configuration").json()["grant_types_supported"]
     )
-    reserved = api.post("/users/", {"email": f"robot@{SERVICE_ACCOUNT_DOMAIN}", **body}, **headers)
-
-    assert existing.status_code == 400
-    assert reserved.status_code == 400
-    assert existing.json()["error"] == "This account cannot sign in"
-    assert reserved.json()["error"] == "This address cannot sign in"
-    assert not User.objects.filter(email=f"robot@{SERVICE_ACCOUNT_DOMAIN}").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -411,7 +319,8 @@ def _magic_link(api, authenticate, system_admin, email="spa@example.org") -> str
     authenticate(system_admin)
     response = api.post("/users/", {"email": email, "redirect_uri": "https://app.example.org"})
     assert response.status_code == 200, response.data
-    return response.json()["link"]
+    assert "link" not in response.json()
+    return _mailed_link(email)
 
 
 def _exchange(api, code: str, **extra):
@@ -470,12 +379,6 @@ def test_the_code_grant_requires_a_code(api):
 
     assert response.status_code == 400
     assert response.json()["error"] == "invalid_request"
-
-
-def test_the_service_account_role_default_matches_the_registry(settings):
-    from apps.core.enums import Role
-
-    assert settings.KEYCLOAK_SERVICE_ACCOUNT_ROLE == str(Role.SERVICE_ACCOUNT)
 
 
 def test_refresh_grant_returns_a_new_access_token(api, user_factory):
@@ -711,7 +614,7 @@ def test_creating_a_user_issues_a_magic_link(api, authenticate, system_admin, ma
     payload = response.json()
     assert payload["message"] == "Magic link sent successfully"
     assert payload["email"] == "brand-new@example.org"
-    assert "token=" in payload["link"]
+    assert "link" not in payload  # only the mailbox owner may hold the link
     assert len(mailoutbox) == 1
     message = mailoutbox[0]
     assert message.subject == "Your AGARI sign-in link"
@@ -1023,7 +926,8 @@ def test_email_change_issues_a_confirmation_link(api, authenticate, plain_user, 
     assert len(mailoutbox) == 1
     message = mailoutbox[0]
     assert message.subject == "Confirm your new email for AGARI"
-    assert message.to == ["plain@example.org"]
+    # Mailed to the new address: following the link proves the person owns it.
+    assert message.to == ["moved@example.org"]
     assert "moved@example.org" in message.body
     assert "confirm-email-change" in message.body
     plain_user.refresh_from_db()
@@ -1678,7 +1582,10 @@ def test_accepting_a_project_invite_grants_the_membership(
         },
     ).json()
 
-    response = api.post(f"/invites/project/{_token_from_link(issued['link'])}/accept")
+    assert "link" not in issued
+    response = api.post(
+        f"/invites/project/{_token_from_link(_mailed_link('acceptor@example.org'))}/accept"
+    )
 
     assert response.status_code == 200
     assert ProjectMembership.objects.filter(
@@ -1691,7 +1598,7 @@ def test_accepting_an_invite_twice_is_refused(
 ):
     invitee = user_factory("twice@example.org")
     authenticate(project_admin)
-    issued = api.post(
+    api.post(
         f"/projects/{project.pk}/users",
         {
             "user_id": str(invitee.pk),
@@ -1699,7 +1606,7 @@ def test_accepting_an_invite_twice_is_refused(
             "redirect_uri": "https://app.example.org",
         },
     ).json()
-    token = _token_from_link(issued["link"])
+    token = _token_from_link(_mailed_link("twice@example.org"))
     api.post(f"/invites/project/{token}/accept")
 
     response = api.post(f"/invites/project/{token}/accept")
@@ -1713,10 +1620,8 @@ def test_accepting_a_bogus_invite_token_is_refused(api):
 
 def test_an_invite_token_is_never_stored_in_the_clear(api, authenticate, system_admin):
     authenticate(system_admin)
-    payload = api.post(
-        "/users/", {"email": "hashed@example.org", "redirect_uri": "https://app.example.org"}
-    ).json()
-    token = _token_from_link(payload["link"])
+    api.post("/users/", {"email": "hashed@example.org", "redirect_uri": "https://app.example.org"})
+    token = _token_from_link(_mailed_link("hashed@example.org"))
 
     invitation = Invitation.objects.get(email="hashed@example.org", invitation_type="login")
     assert invitation.token_hash != token
@@ -1727,10 +1632,8 @@ def test_a_magic_link_signs_the_created_account_in(api, authenticate, system_adm
     from apps.accounts.models import User
 
     authenticate(system_admin)
-    payload = api.post(
-        "/users/", {"email": "magic@example.org", "redirect_uri": "https://app.example.org"}
-    ).json()
-    token = _token_from_link(payload["link"])
+    api.post("/users/", {"email": "magic@example.org", "redirect_uri": "https://app.example.org"})
+    token = _token_from_link(_mailed_link("magic@example.org"))
 
     response = api.post(f"/invites/login/{token}/accept")
 
@@ -1744,10 +1647,8 @@ def test_a_magic_link_signs_the_created_account_in(api, authenticate, system_adm
 
 def test_a_magic_link_cannot_be_replayed(api, authenticate, system_admin):
     authenticate(system_admin)
-    payload = api.post(
-        "/users/", {"email": "replay@example.org", "redirect_uri": "https://app.example.org"}
-    ).json()
-    token = _token_from_link(payload["link"])
+    api.post("/users/", {"email": "replay@example.org", "redirect_uri": "https://app.example.org"})
+    token = _token_from_link(_mailed_link("replay@example.org"))
     api.post(f"/invites/login/{token}/accept")
 
     assert api.post(f"/invites/login/{token}/accept").status_code >= 400
@@ -1756,10 +1657,8 @@ def test_a_magic_link_cannot_be_replayed(api, authenticate, system_admin):
 def test_a_disabled_account_cannot_use_a_magic_link(api, authenticate, system_admin, user_factory):
     user = user_factory("disabled-link@example.org", is_active=False)
     authenticate(system_admin)
-    payload = api.post(
-        "/users/", {"email": user.email, "redirect_uri": "https://app.example.org"}
-    ).json()
-    token = _token_from_link(payload["link"])
+    api.post("/users/", {"email": user.email, "redirect_uri": "https://app.example.org"})
+    token = _token_from_link(_mailed_link(user.email))
 
     response = api.post(f"/invites/login/{token}/accept")
 
@@ -1773,7 +1672,9 @@ def test_an_email_change_is_confirmed_through_the_token(api, authenticate, plain
         "/users/email",
         {"new_email": "confirmed@example.org", "redirect_uri": "https://app.example.org"},
     )
-    token = _token_from_link(response.json()["link"])
+    assert "link" not in response.json()
+    # The confirmation goes to the new address (UAT PROF-02), never the response.
+    token = _token_from_link(_mailed_link("confirmed@example.org"))
 
     result = api.post(f"/invites/email/{token}/confirm")
 
@@ -1798,7 +1699,8 @@ def test_an_org_invite_is_accepted_into_the_organisation(
             "redirect_uri": "https://app.example.org",
         },
     ).json()
-    token = _token_from_link(issued["link"])
+    assert "link" not in issued
+    token = _token_from_link(_mailed_link("org-acceptor@example.org"))
 
     response = api.post(f"/invites/organisation/{token}/accept")
 
@@ -1891,6 +1793,39 @@ def test_search_drops_the_arranger_missing_bucket_flag(api, authenticate, plain_
 
     assert response.status_code == 200
     assert "missing_bucket" not in str(search.search_body)
+
+
+def test_search_keeps_missing_bucket_inside_composite_sources(
+    api, authenticate, plain_user, search
+):
+    """The dashboard's composite counts must include documents with an empty
+    field (UAT DASH-03): Elasticsearch accepts the flag on composite sources."""
+    authenticate(plain_user)
+
+    response = api.post(
+        "/search/",
+        {
+            "size": 0,
+            "aggs": {
+                "dash": {
+                    "composite": {
+                        "sources": [
+                            {"c": {"terms": {"field": "country.keyword", "missing_bucket": True}}}
+                        ]
+                    },
+                    "aggs": {"t": {"terms": {"field": "x", "missing_bucket": True}}},
+                }
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    dash = search.search_body["aggs"]["dash"]
+    assert dash["composite"]["sources"][0]["c"]["terms"] == {
+        "field": "country",
+        "missing_bucket": True,
+    }
+    assert dash["aggs"]["t"]["terms"] == {"field": "x"}, "not valid outside composite sources"
 
 
 def test_search_returns_the_cluster_response_verbatim(api, authenticate, plain_user, search):

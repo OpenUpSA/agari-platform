@@ -35,6 +35,7 @@ SAMPLE_VALUES = {
 #: here must be traceable to a legacy route.
 ADDITIVE_PATHS = {
     "users/token",  # replaces Keycloak's token endpoint
+    "users/sign-in-link",  # the login screen's "email me a link"
     "users/password",  # replaces the Keycloak password-change flow
     "invites/login/<token>/accept",  # replaces the Keycloak login-by-invite flow
     "admin/search/",  # Unfold's search endpoint
@@ -69,6 +70,7 @@ FROZEN_PATHS = {
     "users/<user>/hard-delete",
     "users/<user>/roles",
     "users/token",
+    "users/sign-in-link",
     "users/refresh-token",
     "users/email",
     "users/password",

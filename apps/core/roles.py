@@ -115,15 +115,6 @@ ROLE_CATALOGUE: dict[str, RoleMeta] = {
         description="Unrestricted access to every organisation, project and setting.",
         is_system=True,
     ),
-    str(Role.SERVICE_ACCOUNT): RoleMeta(
-        key=str(Role.SERVICE_ACCOUNT),
-        name="Service account",
-        scope=Scope.GLOBAL,
-        description=(
-            "Held by the machine account a client_credentials token signs in as. "
-            "Grants the client_credentials surface, not administration."
-        ),
-    ),
     str(Role.ORG_OWNER): RoleMeta(
         key=str(Role.ORG_OWNER),
         name="Organisation owner",

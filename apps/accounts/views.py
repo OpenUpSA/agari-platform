@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -15,8 +17,9 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 
 from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import Role
-from apps.core.rbac import PermissionEngine, roles_for
+from apps.core.rbac import roles_for
 
+from .access import ORG_ADMIN_EDITABLE_FIELDS, can_manage_user, can_view_user
 from .serializers import (
     AdminUserUpdateSerializer,
     AgariTokenObtainPairSerializer,
@@ -27,6 +30,7 @@ from .serializers import (
     UserSerializer,
     whoami_payload,
 )
+from .throttles import SignInLinkThrottle
 from .tokens import (
     AgariRefreshToken,
     build_id_token,
@@ -69,13 +73,7 @@ class UserIDByEmailView(AgariPermissionMixin, APIView):
             return Response({"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
 
         user = User.all_objects.filter(email__iexact=email).first()
-        if (
-            user is None
-            # Machine accounts are not people and must not be discoverable.
-            or user.is_service_account
-            or not user.is_active
-            or user.deleted_at is not None
-        ):
+        if user is None or not user.is_active or user.deleted_at is not None:
             return Response(
                 {"error": f'User with email "{email}" not found'},
                 status=status.HTTP_404_NOT_FOUND,
@@ -86,6 +84,31 @@ class UserIDByEmailView(AgariPermissionMixin, APIView):
 # ---------------------------------------------------------------------------
 # /users/*
 # ---------------------------------------------------------------------------
+
+
+class SignInLinkView(AgariPermissionMixin, APIView):
+    """POST /users/sign-in-link — email a sign-in link to an existing account.
+
+    This is what the login screen calls. The link only ever travels by email:
+    whoever holds it can sign in as the account's owner.
+    """
+
+    #: Public: the person signing in has no session yet.
+    public = True
+    authentication_classes: list[Any] = []
+    permission_classes = [AllowAny]
+    throttle_classes = [SignInLinkThrottle]
+
+    def post(self, request: Request) -> Response:
+        data = request.data if isinstance(request.data, dict) else {}
+        email = str(data.get("email") or "").strip()
+        if not email:
+            return Response({"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        from apps.invites.services import send_sign_in_link
+
+        payload, http_status = send_sign_in_link(email=email)
+        return Response(payload, status=http_status)
 
 
 class TokenObtainPairView(APIView):
@@ -162,9 +185,7 @@ class UserListCreateView(AgariPermissionMixin, APIView):
     agari_permissions = {"GET": "system_admin_access", "POST": "create_user"}
 
     def get(self, request: Request) -> Response:
-        queryset = User.objects.filter(is_service_account=False).prefetch_related(
-            "groups", "organisation_memberships"
-        )
+        queryset = User.objects.prefetch_related("groups", "organisation_memberships")
         search = request.GET.get("search")
         if search:
             from django.db.models import Q
@@ -191,10 +212,44 @@ class UserListCreateView(AgariPermissionMixin, APIView):
         return Response(payload, status=http_status)
 
 
+def _split_self_email_change(user, data):
+    """``(data_without_email, new_email_or_None)`` for a self-edit.
+
+    Someone editing their own profile cannot set ``email`` directly: a changed
+    address starts the same confirmation as ``PUT /users/email``, mailed to the
+    new address, and is saved only once that link is followed. An unchanged
+    address is simply dropped. Returns a 400 ``Response`` in place of the data
+    when the address is not valid.
+    """
+    if "email" not in data:
+        return data, None
+    rest = {key: value for key, value in data.items() if key != "email"}
+    new_email = str(data.get("email") or "").strip().lower()
+    if not new_email or new_email == (user.email or "").lower():
+        return rest, None
+    try:
+        validate_email(new_email)
+    except DjangoValidationError:
+        return Response(
+            {"error": "Validation failed", "errors": {"email": ["Enter a valid email address."]}},
+            status=status.HTTP_400_BAD_REQUEST,
+        ), None
+    # Checked before anything is saved, so a refused address leaves the rest of
+    # the profile untouched too.
+    if User.all_objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+        return Response(
+            {"error": "A user with that email already exists."},
+            status=status.HTTP_400_BAD_REQUEST,
+        ), None
+    return rest, new_email
+
+
 class UserDetailView(AgariPermissionMixin, APIView):
     """GET/PUT/POST/DELETE /users/<user_id> — view, edit, disable or enable a user.
 
-    GET allows self-view; the other verbs need manage_users.
+    Anyone may view and edit their own profile. Acting on someone else follows
+    :mod:`apps.accounts.access`: the caller must administer the person's
+    organisations, not just any organisation.
     """
 
     authentication_required = True
@@ -204,32 +259,41 @@ class UserDetailView(AgariPermissionMixin, APIView):
 
     def get(self, request: Request, user_id: str) -> Response:
         target = self._target(user_id)
-        if str(target.pk) != str(request.user.pk):
-            self.enforce_permission(request, target, permission="view_users")
+        access = can_view_user(request.user, target)
+        if not access:
+            return access.denied_response()
         return Response(UserSerializer(target).data)
 
     def put(self, request: Request, user_id: str) -> Response:
         target = self._target(user_id)
         is_self = str(target.pk) == str(request.user.pk)
 
+        data = request.data or {}
+        email_change: str | None = None
         if is_self:
+            data, email_change = _split_self_email_change(target, data)
+            if isinstance(data, Response):
+                return data
             serializer = SelfProfileUpdateSerializer(
-                target, data=request.data or {}, partial=True, context={"request": request}
+                target, data=data, partial=True, context={"request": request}
             )
         else:
-            decision = PermissionEngine(request.user).check("manage_users", target)
-            same_org = bool(set(request.user.organisation_ids()) & set(target.organisation_ids()))
-            if not decision.granted and not same_org:
-                return Response(
-                    {
-                        "error": (
-                            "Permission denied. You can only edit your own profile "
-                            "or need admin permissions."
-                        ),
-                        "details": decision.as_details(),
-                    },
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+            access = can_manage_user(request.user, target)
+            if not access:
+                return access.denied_response()
+            if not request.user.is_system_admin:
+                fields = set(request.data or {}) & set(AdminUserUpdateSerializer.Meta.fields)
+                restricted = sorted(fields - ORG_ADMIN_EDITABLE_FIELDS)
+                if restricted:
+                    return Response(
+                        {
+                            "error": (
+                                f'Only a system administrator can change "{restricted[0]}" '
+                                "on someone else's account."
+                            )
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
             serializer = AdminUserUpdateSerializer(
                 target, data=request.data or {}, partial=True, context={"request": request}
             )
@@ -240,14 +304,25 @@ class UserDetailView(AgariPermissionMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         serializer.save()
-        return Response(
-            {
-                "message": "User updated successfully",
-                "user_id": str(target.pk),
-                "updates": serializer.validated_data,
-                "is_self_edit": is_self,
-            }
-        )
+        payload = {
+            "message": "User updated successfully",
+            "user_id": str(target.pk),
+            "updates": serializer.validated_data,
+            "is_self_edit": is_self,
+        }
+        if email_change:
+            from apps.invites.services import issue_email_change
+
+            result, http_status = issue_email_change(
+                user=target, new_email=email_change, redirect_uri=data.get("redirect_uri")
+            )
+            if http_status != status.HTTP_200_OK:
+                return Response(result, status=http_status)
+            payload["message"] = (
+                "User updated successfully. Confirm the new email address from the link sent to it."
+            )
+            payload["pending_email"] = result["new_email"]
+        return Response(payload)
 
     def delete(self, request: Request, user_id: str) -> Response:
         """Disable a user (soft delete)."""
@@ -258,6 +333,9 @@ class UserDetailView(AgariPermissionMixin, APIView):
                 {"error": "You cannot disable your own account."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        access = can_manage_user(request.user, target)
+        if not access:
+            return access.denied_response()
         target.is_active = False
         target.save(update_fields=["is_active"])
         self._notify(target, enabled=False)
@@ -267,6 +345,9 @@ class UserDetailView(AgariPermissionMixin, APIView):
         """Re-enable a disabled user."""
         self.enforce_permission(request, permission="manage_users")
         target = self._target(user_id)
+        access = can_manage_user(request.user, target)
+        if not access:
+            return access.denied_response()
         target.is_active = True
         target.save(update_fields=["is_active"])
         self._notify(target, enabled=True)
@@ -291,6 +372,9 @@ class UserHardDeleteView(AgariPermissionMixin, APIView):
                 {"error": "You cannot delete your own account."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        access = can_manage_user(request.user, target)
+        if not access:
+            return access.denied_response()
         target.hard_delete()
         return Response({"message": "User deleted successfully", "user_id": user_id})
 
@@ -302,6 +386,9 @@ class UserRolesView(AgariPermissionMixin, APIView):
 
     def get(self, request: Request, user_id: str) -> Response:
         target = get_object_or_404(User.all_objects, pk=user_id)
+        access = can_view_user(request.user, target)
+        if not access:
+            return access.denied_response()
         memberships = [
             {
                 "scope": "organisation",
