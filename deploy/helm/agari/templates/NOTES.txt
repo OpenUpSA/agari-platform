@@ -33,6 +33,11 @@ The first administrator is created by the migration job:
 
   {{ .Values.bootstrap.adminEmail }} (no password: sign in at {{ include "agari.siteUrl" . }}/admin/login/ with an emailed link)
 
+If mail is not working, print a one-time link instead:
+
+  kubectl --namespace {{ .Release.Namespace }} exec -it deploy/{{ include "agari.fullname" . }} -- \
+    python manage.py sign_in_link {{ .Values.bootstrap.adminEmail }}
+
 Re-run it any time to promote another account; it is idempotent:
 
   kubectl --namespace {{ .Release.Namespace }} exec -it deploy/{{ include "agari.fullname" . }} -- \

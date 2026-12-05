@@ -11,6 +11,9 @@ single-use token before the person clicked it. The page instead shows a
 Continue button that POSTs the code (with CSRF), and only that POST opens the
 session.
 
+When mail is down, ``manage.py sign_in_link EMAIL`` prints the same link to
+the terminal instead (break-glass; needs shell access to a pod).
+
 The links are the same LOGIN invitations the SPA uses. A link proves control
 of the mailbox, whichever page it was requested from. The admin page only
 adds the requirement that the account is staff.

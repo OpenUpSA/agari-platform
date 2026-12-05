@@ -211,6 +211,10 @@ quotes in them, and every request is then rejected.
 kubectl exec -it deploy/agari -- python manage.py bootstrap_admin \
   --email me@example.org --name Ada --surname Lovelace
 
+# break-glass, when mail is down: print a one-time admin sign-in link
+# (--app for a link to the SPA; any active account)
+kubectl exec -it deploy/agari -- python manage.py sign_in_link me@example.org
+
 # re-run the idempotent RBAC sync after editing the permission registry
 kubectl exec deploy/agari -- python manage.py sync_roles
 
@@ -222,7 +226,9 @@ curl -X POST -H "Authorization: Bearer $ADMIN" https://agari.example.org/search/
 account. `--password-env` and `--reset-password` are still accepted so older
 charts keep deploying, but they only print a warning: no account has a
 password, and the Django admin login at `/admin/login/` emails a one-time link
-to active staff accounts instead. It sets
+to active staff accounts instead. If mail is down, `sign_in_link` prints that
+link to the terminal; it needs shell access to a pod, and every use is logged.
+It sets
 `is_staff` — the Unfold admin at `/admin/` requires it — and adds the
 `system-admin` group, which is what `User.is_system_admin` and
 `core.system_admin_access` are built on and which also carries the per-model
