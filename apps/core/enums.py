@@ -84,9 +84,6 @@ class Role(StrEnum):
 
     SYSTEM_ADMIN = "system-admin"
 
-    #: Held by the service account a ``client_credentials`` token signs in as.
-    SERVICE_ACCOUNT = "agari-service-account"
-
     ORG_OWNER = "agari-org-owner"
     ORG_ADMIN = "agari-org-admin"
     ORG_CONTRIBUTOR = "agari-org-contributor"
@@ -192,6 +189,7 @@ class ActivityType(models.TextChoices):
     ORG_USER_INVITED = "org_user_invited", "Organisation invitation sent"
     ORG_USER_ACCEPTED = "org_user_accepted", "Organisation invitation accepted"
     ORG_OWNER_CHANGED = "org_owner_changed", "Organisation ownership changed"
+    ORG_USER_REMOVED = "org_user_removed", "Organisation member removed"
     # Project events
     PROJECT_CREATED = "project_created", "Project created"
     PROJECT_PRIVACY = "project_privacy", "Project privacy changed"
@@ -206,6 +204,7 @@ class ActivityType(models.TextChoices):
     SUBMISSION_VALIDATED = "submission_validated", "Submission validated"
     SUBMISSION_PUBLISHED = "submission_published", "Submission published"
     SUBMISSION_UNPUBLISHED = "submission_unpublished", "Submission unpublished"
+    SUBMISSION_DELETED = "submission_deleted", "Submission deleted"
     FILE_UPLOADED = "file_uploaded", "File uploaded"
     # User and data events
     USER_EMAIL_CHANGED = "user_email_changed", "Email address changed"

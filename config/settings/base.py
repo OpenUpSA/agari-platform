@@ -27,9 +27,6 @@ env = environ.Env(
     JWT_REFRESH_TOKEN_LIFETIME_DAYS=(int, 7),
     JWT_PRIVATE_KEY_PATH=(str, ""),
     JWT_PUBLIC_KEY_PATH=(str, ""),
-    KEYCLOAK_COMPAT_ENABLED=(bool, True),
-    KEYCLOAK_CLIENT_ID=(str, "dms"),
-    KEYCLOAK_CLIENT_SECRET=(str, ""),
     OBJECT_STORAGE_USE_SSL=(bool, False),
     OBJECT_STORAGE_REGION=(str, "us-east-1"),
     ELASTICSEARCH_REQUEST_TIMEOUT=(int, 30),
@@ -267,96 +264,7 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
     # Decoded with the same backend the tokens are minted with (JWKS ``kid``).
     "AUTH_TOKEN_CLASSES": ("apps.accounts.tokens.AgariAccessToken",),
-    "TOKEN_OBTAIN_SERIALIZER": "apps.accounts.serializers.AgariTokenObtainPairSerializer",
 }
-
-# Legacy Keycloak-compatible endpoints. Keeps existing clients (React app,
-# Song, Score) working while the platform consolidates on Django.
-KEYCLOAK_COMPAT_ENABLED = env("KEYCLOAK_COMPAT_ENABLED")
-KEYCLOAK_CLIENT_ID = env("KEYCLOAK_CLIENT_ID")
-KEYCLOAK_CLIENT_SECRET = env("KEYCLOAK_CLIENT_SECRET")
-
-#: Public (browser) client id, historically ``agari-frontend``.
-KEYCLOAK_FRONTEND_CLIENT_ID = env("KEYCLOAK_FRONTEND_CLIENT_ID", default="agari-frontend")
-
-
-#: ``{client_id: client_secret}`` for confidential clients (Song, Score).
-#: Accepts either JSON (``{"song": "secret"}``) or ``key=value`` pairs, because
-#: the first is natural in a Kubernetes ConfigMap and the second in a ``.env``.
-def _parse_client_secrets(raw: str) -> dict[str, str]:
-    raw = raw.strip()
-    if not raw:
-        return {}
-    if raw.startswith("{"):
-        parsed = json.loads(raw)
-        if not isinstance(parsed, dict):
-            raise ValueError("KEYCLOAK_CLIENT_SECRETS must be a JSON object")
-        return {str(key): str(value) for key, value in parsed.items()}
-    try:
-        return dict(pair.split("=", 1) for pair in raw.split(",") if pair.strip())
-    except ValueError as exc:
-        raise ValueError(
-            'KEYCLOAK_CLIENT_SECRETS must be JSON ({"client": "secret"}) or \'client=secret,client2=secret2\''
-        ) from exc
-
-
-_raw_client_secrets = env("KEYCLOAK_CLIENT_SECRETS", default="")
-KEYCLOAK_CLIENT_SECRETS = (
-    _parse_client_secrets(_raw_client_secrets)
-    if _raw_client_secrets
-    else ({"agari-folio": KEYCLOAK_CLIENT_SECRET} if KEYCLOAK_CLIENT_SECRET else {})
-)
-
-#: Client ids that skip secret validation (public SPA + the internal Folio client).
-KEYCLOAK_TRUSTED_CLIENT_IDS = env.list(
-    "KEYCLOAK_TRUSTED_CLIENT_IDS",
-    default=[KEYCLOAK_CLIENT_ID] if KEYCLOAK_CLIENT_ID else [],
-)
-
-#: Role every service account (what ``client_credentials`` signs in as) is
-#: granted. The role is a normal registry role, so its permissions come from
-#: ``apps.core.permissions`` like any other; keep the default in step with
-#: ``apps.core.enums.Role.SERVICE_ACCOUNT``.
-KEYCLOAK_SERVICE_ACCOUNT_ROLE = env(
-    "KEYCLOAK_SERVICE_ACCOUNT_ROLE", default="agari-service-account"
-)
-
-
-def _parse_service_account_roles(raw: str) -> dict[str, list[str]]:
-    """``{client_id: [role_key, ...]}`` from JSON or ``client=role`` pairs.
-
-    Values are stripped: ``song=score-reader, score=report-reader`` in a
-    ``.env`` file must not create a client called ``" score"``.
-    """
-    raw = raw.strip()
-    if not raw:
-        return {}
-    if raw.startswith("{"):
-        parsed = json.loads(raw)
-        if not isinstance(parsed, dict):
-            raise ValueError("KEYCLOAK_SERVICE_ACCOUNT_ROLES must be a JSON object")
-        return {
-            str(client_id).strip(): [
-                str(role).strip() for role in (roles if isinstance(roles, list) else [roles])
-            ]
-            for client_id, roles in parsed.items()
-        }
-    try:
-        return {
-            client_id.strip(): [role.strip()]
-            for client_id, role in (pair.split("=", 1) for pair in raw.split(",") if pair.strip())
-        }
-    except ValueError as exc:
-        raise ValueError(
-            "KEYCLOAK_SERVICE_ACCOUNT_ROLES must be JSON "
-            '({"client": ["role"]}) or \'client=role,client2=role2\''
-        ) from exc
-
-
-#: Per-client override of :setting:`KEYCLOAK_SERVICE_ACCOUNT_ROLE`.
-KEYCLOAK_SERVICE_ACCOUNT_ROLES = _parse_service_account_roles(
-    env("KEYCLOAK_SERVICE_ACCOUNT_ROLES", default="")
-)
 
 # ---------------------------------------------------------------------------
 # Django REST Framework
@@ -385,6 +293,19 @@ REST_FRAMEWORK = {
     "DATE_FORMAT": "%Y-%m-%d",
     "COERCE_DECIMAL_TO_STRING": False,
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
+    # Only views that name a scope are throttled (see apps.accounts.throttles).
+    "DEFAULT_THROTTLE_RATES": {
+        # Sign-in link requests, counted per email address (not per IP: behind
+        # the ingress every request can share one address).
+        "sign_in_link": env("AGARI_SIGN_IN_LINK_RATE", default="10/hour"),
+        # The same requests, counted per client IP. This is set higher because
+        # a misconfigured proxy count makes every client share one address.
+        "sign_in_link_ip": env("AGARI_SIGN_IN_LINK_IP_RATE", default="60/hour"),
+    },
+    # Reverse proxies in front of the app (one for the ingress). The client IP
+    # used for throttling is the address that many hops back in
+    # X-Forwarded-For.
+    "NUM_PROXIES": env.int("AGARI_NUM_PROXIES", default=1),
 }
 
 SPECTACULAR_SETTINGS = {

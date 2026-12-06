@@ -1,0 +1,31 @@
+{% extends 'unfold/layouts/unauthenticated.html' %}
+{% load i18n unfold %}
+
+{% block title %}{{ title }} | {{ site_title }}{% endblock %}
+
+{% block content %}
+    {% include "unfold/helpers/unauthenticated_title.html" with title=site_title|default:_('Django site admin') subtitle=_('Welcome back to') %}
+
+    {% if error %}
+        <div class="flex flex-col gap-4 mb-8 *:mb-0">
+            {% include "unfold/helpers/messages/error.html" with error=error %}
+        </div>
+        {% url 'admin:login' as login_url %}
+        {% component "unfold/components/button.html" with href=login_url variant="secondary" class="w-full" %}
+            {% translate 'Request a new link' %}
+        {% endcomponent %}
+    {% elif code %}
+        <form method="post" id="sign-in-form">
+            {% csrf_token %}
+            <input type="hidden" name="code" value="{{ code }}">
+            {% component "unfold/components/button.html" with submit=1 variant="primary" class="submit-row w-full" %}
+                {% translate 'Continue to the admin' %}
+            {% endcomponent %}
+        </form>
+    {% else %}
+        {% url 'admin:login' as login_url %}
+        {% component "unfold/components/button.html" with href=login_url variant="secondary" class="w-full" %}
+            {% translate 'Request a sign-in link' %}
+        {% endcomponent %}
+    {% endif %}
+{% endblock %}

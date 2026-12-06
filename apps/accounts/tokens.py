@@ -149,10 +149,26 @@ def access_token_lifetime() -> timedelta:
     return settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"]
 
 
+#: JWT bookkeeping claims. ``attributes`` must never set these: a stored
+#: ``exp`` or ``token_type`` would be copied into every token the user gets.
+_RESERVED_CLAIMS = frozenset(
+    {"sub", "exp", "iat", "nbf", "jti", "iss", "aud", "azp", "typ", "token_type", "user_id"}
+)
+
+
 def build_user_claims(user: User) -> dict[str, Any]:
-    """Authorisation + profile claims shared by every token we issue."""
+    """Authorisation + profile claims shared by every token we issue.
+
+    Free-form ``attributes`` go first, so the computed claims (``email``,
+    ``groups``, the project-role lists, ...) always win over a stored value
+    of the same name.
+    """
     project_attributes = {f"{role.value}": project_ids_for_user(user, role) for role in ProjectRole}
+    extra = {
+        key: value for key, value in (user.attributes or {}).items() if key not in _RESERVED_CLAIMS
+    }
     return {
+        **extra,
         "sub": str(user.pk),
         "preferred_username": user.username,
         "email": user.email,
@@ -169,7 +185,6 @@ def build_user_claims(user: User) -> dict[str, Any]:
         "organisation_id": user.organisation_ids(),
         "groups": [str(name) for name in user.groups.values_list("name", flat=True)],
         **project_attributes,
-        **(user.attributes or {}),
     }
 
 
@@ -218,20 +233,11 @@ def openid_configuration() -> dict[str, Any]:
         "token_endpoint": f"{issuer}/protocol/openid-connect/token",
         "introspection_endpoint": f"{issuer}/protocol/openid-connect/token/introspect",
         "userinfo_endpoint": f"{issuer}/protocol/openid-connect/userinfo",
-        "end_session_endpoint": f"{issuer}/protocol/openid-connect/logout",
         "jwks_uri": f"{issuer}/protocol/openid-connect/certs",
-        "grant_types_supported": [
-            "password",
-            "authorization_code",
-            "refresh_token",
-            "client_credentials",
-            "urn:ietf:params:oauth:grant-type:token-exchange",
-        ],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
         "response_types_supported": ["code", "token", "id_token"],
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256", "HS256"],
-        "token_endpoint_auth_methods_supported": [
-            "client_secret_post",
-            "client_secret_basic",
-        ],
+        # Public clients only: the grants carry their own credential.
+        "token_endpoint_auth_methods_supported": ["none"],
     }

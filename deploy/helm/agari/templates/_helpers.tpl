@@ -164,14 +164,6 @@ JWT_REFRESH_TOKEN_LIFETIME_DAYS: {{ .Values.config.jwt.refreshTokenLifetimeDays 
 {{- if include "agari.jwtEnabled" . }}
 JWT_PRIVATE_KEY_PATH: {{ include "agari.jwtPath" . | quote }}
 {{- end }}
-# --- keycloak compatible oidc --------------------------------------------
-KEYCLOAK_COMPAT_ENABLED: {{ .Values.config.keycloak.compatEnabled | quote }}
-KEYCLOAK_CLIENT_ID: {{ .Values.config.keycloak.clientId | quote }}
-KEYCLOAK_FRONTEND_CLIENT_ID: {{ .Values.config.keycloak.frontendClientId | quote }}
-KEYCLOAK_TRUSTED_CLIENT_IDS: {{ .Values.config.keycloak.trustedClientIds | quote }}
-KEYCLOAK_CLIENT_SECRETS: {{ .Values.config.keycloak.clientSecrets | toJson | quote }}
-KEYCLOAK_SERVICE_ACCOUNT_ROLE: {{ .Values.config.keycloak.serviceAccountRole | quote }}
-KEYCLOAK_SERVICE_ACCOUNT_ROLES: {{ .Values.config.keycloak.serviceAccountRoles | quote }}
 # --- object storage -------------------------------------------------------
 OBJECT_STORAGE_ENDPOINT: {{ .Values.config.objectStorage.endpoint | quote }}
 OBJECT_STORAGE_PUBLIC_ENDPOINT: {{ .Values.config.objectStorage.publicEndpoint | quote }}
@@ -235,12 +227,6 @@ REQUIRE_FASTA_FILE: {{ .Values.config.behaviour.requireFastaFile | quote }}
       key: elasticsearchPassword
       optional: true
 {{- end }}
-- name: KEYCLOAK_CLIENT_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ $name }}
-      key: keycloakClientSecret
-      optional: true
 - name: SENDGRID_API_KEY
   valueFrom:
     secretKeyRef:
@@ -268,14 +254,12 @@ REQUIRE_FASTA_FILE: {{ .Values.config.behaviour.requireFastaFile | quote }}
 
 {{/*
 Extra flags for `manage.py bootstrap_admin` in the migrate hook. The email comes
-from the settings-independent AGARI_ADMIN_EMAIL variable and the password from
-the optional `adminPassword` secret key, so neither appears in the process
-arguments (visible in `ps`).
+from the settings-independent AGARI_ADMIN_EMAIL variable. There are no
+passwords: the administrator signs in at /admin/login/ by emailed link.
 */}}
 {{- define "agari.bootstrapArgs" -}}
 {{- if .Values.bootstrap.adminName }} --name {{ .Values.bootstrap.adminName | quote }}{{ end -}}
 {{- if .Values.bootstrap.adminSurname }} --surname {{ .Values.bootstrap.adminSurname | quote }}{{ end -}}
-{{- if .Values.bootstrap.resetPassword }} --reset-password{{ end -}}
 {{- if .Values.bootstrap.superuser }} --superuser{{ end -}}
 {{- end -}}
 

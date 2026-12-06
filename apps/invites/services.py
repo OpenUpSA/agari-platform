@@ -14,14 +14,16 @@ import logging
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 
-from apps.accounts.service_accounts import SERVICE_ACCOUNT_DOMAIN
 from apps.activity.services import log_event
 from apps.core.enums import (
     InvitationStatus,
@@ -42,7 +44,6 @@ User = get_user_model()
 
 __all__ = [
     "LoginLink",
-    "SignInNotAllowed",
     "create_login_link",
     "issue_email_change",
     "issue_login_link",
@@ -50,6 +51,7 @@ __all__ = [
     "issue_project_invite",
     "notify_access_toggled",
     "send_invitation",
+    "send_sign_in_link",
 ]
 
 #: The legacy magic-link code hard-coded this and ignored its own parameter.
@@ -60,21 +62,46 @@ BAD_REQUEST = status.HTTP_400_BAD_REQUEST
 SERVER_ERROR = status.HTTP_500_INTERNAL_SERVER_ERROR
 
 
-class SignInNotAllowed(Exception):
-    """The address may not be signed in with a link.
-
-    Service accounts authenticate with client credentials and nothing else; the
-    check also covers the reserved ``@service-accounts.invalid`` domain, so a
-    caller cannot create a look-alike account either.
-    """
-
-
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+def _origin(url: str | None) -> str:
+    """``scheme://host[:port]`` of ``url``, lower-cased; ``""`` if it has none."""
+    parts = urlsplit((url or "").strip())
+    if not parts.scheme or not parts.netloc:
+        return ""
+    return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
+
+
+def _allowed_redirect_origins() -> set[str]:
+    """Origins an emailed link may point at: our own SPA and API, nothing else."""
+    candidates = [
+        settings.FRONTEND_URL,
+        settings.SITE_URL,
+        *getattr(settings, "CORS_ALLOWED_ORIGINS", []),
+        *getattr(settings, "CSRF_TRUSTED_ORIGINS", []),
+    ]
+    return {origin for origin in map(_origin, candidates) if origin}
+
+
 def _redirect_base(redirect_uri: str | None) -> str:
-    """The SPA origin that acceptance links point back at."""
-    return (redirect_uri or settings.FRONTEND_URL or settings.SITE_URL or "").rstrip("/")
+    """The SPA origin that acceptance links point back at.
+
+    ``redirect_uri`` comes from the caller, and the link it builds carries a
+    one-time token that signs the recipient in. A link pointing at a foreign
+    host would hand that token to whoever runs the host, so anything outside
+    :func:`_allowed_redirect_origins` is replaced by the configured frontend.
+    """
+    default = (settings.FRONTEND_URL or settings.SITE_URL or "").rstrip("/")
+    if not redirect_uri:
+        return default
+    if _origin(redirect_uri) in _allowed_redirect_origins():
+        return redirect_uri.rstrip("/")
+    logger.warning(
+        "invites.redirect_uri_rejected origin=%s; using the configured frontend instead",
+        _origin(redirect_uri) or "<none>",
+    )
+    return default
 
 
 def _acceptance_link(redirect_uri: str, path: str, token: str, user_id) -> str:
@@ -86,8 +113,15 @@ def _acceptance_link(redirect_uri: str, path: str, token: str, user_id) -> str:
     return f"{_redirect_base(redirect_uri)}{path}?userid={user_id}&token={token}"
 
 
-def send_invitation(invitation: Invitation, *, subject: str, template: str, link: str) -> bool:
-    """Email ``invitation`` to its invitee."""
+def send_invitation(
+    invitation: Invitation,
+    *,
+    subject: str,
+    template: str,
+    link: str,
+    to: list[str] | None = None,
+) -> bool:
+    """Email ``invitation`` to its invitee (or to ``to``, when given)."""
     return send_template_mail(
         subject=subject,
         template=template,
@@ -103,7 +137,7 @@ def send_invitation(invitation: Invitation, *, subject: str, template: str, link
             "user": invitation.user,
             "button_label": "Accept invitation",
         },
-        to=[invitation.email or (invitation.user.email if invitation.user else "")],
+        to=to or [invitation.email or (invitation.user.email if invitation.user else "")],
     )
 
 
@@ -215,7 +249,6 @@ def issue_project_invite(
         "message": "Invitation email sent successfully",
         "invitation_id": str(invitation.pk),
         "expires_at": invitation.expires_at,
-        "link": link,
     }, status.HTTP_200_OK
 
 
@@ -269,7 +302,6 @@ def issue_organisation_invite(
         "message": "Invitation email sent successfully",
         "invitation_id": str(invitation.pk),
         "expires_at": invitation.expires_at,
-        "link": link,
     }, status.HTTP_200_OK
 
 
@@ -301,16 +333,9 @@ def create_login_link(
 
     The link carries the token twice: as ``token``, and as ``code`` for the SPA,
     which exchanges it at the token endpoint (``grant_type=authorization_code``).
-
-    Raises :class:`SignInNotAllowed` for a machine account.
     """
     email = (email or "").strip().lower()
     user = User.objects.filter(email__iexact=email).first()
-    if user is not None and user.is_service_account:
-        raise SignInNotAllowed("This account cannot sign in")
-    if email.endswith(f"@{SERVICE_ACCOUNT_DOMAIN}"):
-        # The reserved domain: refuse before an account could be created in it.
-        raise SignInNotAllowed("This address cannot sign in")
     created = False
     if user is None:
         user = User.objects.create_user(email=email)
@@ -341,15 +366,18 @@ def issue_login_link(
     expiration_seconds: int = _LOGIN_LINK_TTL_SECONDS,
     send_email: bool = True,
 ) -> tuple[Any, int]:
-    """``POST /users/`` and ``GET /magic-link``."""
+    """``POST /users/`` — create the account if needed and (optionally) mail a link.
+
+    The link is only ever delivered by email. It is never part of the response:
+    whoever holds it can sign in as the address's owner, and the caller is an
+    administrator acting on someone else's account.
+    """
     try:
         login_link = create_login_link(
             email=email,
             redirect_uri=redirect_uri,
             expiration_seconds=expiration_seconds,
         )
-    except SignInNotAllowed as exc:
-        return {"error": str(exc)}, BAD_REQUEST
     except Exception as exc:  # pragma: no cover - defensive
         logger.exception("Creating a sign-in link for %s failed", email)
         return {"error": f"Failed to create magic link: {exc}"}, SERVER_ERROR
@@ -374,8 +402,42 @@ def issue_login_link(
         "message": message,
         "email": email,
         "user_id": login_link.user_id,
-        "link": login_link.link,
     }, status.HTTP_200_OK
+
+
+def send_sign_in_link(*, email: str) -> tuple[Any, int]:
+    """``POST /users/sign-in-link`` — the login screen's "email me a link".
+
+    Public, so it is deliberately narrow:
+
+    * it only signs in accounts that already exist and are active (no account
+      is created, unlike :func:`create_login_link` on its own);
+    * the link points at the configured frontend, never at a caller-supplied
+      ``redirect_uri``;
+    * the link is emailed and never returned.
+
+    An unknown address answers 404 with the same body as ``POST /info/userid``,
+    which already tells anyone whether an address has an account; the login
+    screen uses that to say "ask your administrator for an invitation".
+    """
+    email = (email or "").strip().lower()
+    not_found = {"error": f'User with email "{email}" not found'}, NOT_FOUND
+    user = User.all_objects.filter(email__iexact=email).first()
+    if user is None or not user.is_active or user.deleted_at is not None:
+        return not_found
+
+    login_link = create_login_link(email=user.email, redirect_uri=None)
+
+    invitation = Invitation.find_by_token(login_link.token, invitation_type=InvitationType.LOGIN)
+    if not send_invitation(
+        invitation,
+        subject="Your AGARI sign-in link",
+        template="magic_link",
+        link=login_link.link,
+    ):
+        return {"error": "Failed to send the sign-in link."}, SERVER_ERROR
+
+    return {"message": "Magic link sent successfully", "email": email}, status.HTTP_200_OK
 
 
 def issue_email_change(
@@ -384,8 +446,18 @@ def issue_email_change(
     new_email: str,
     redirect_uri: str | None,
 ) -> tuple[Any, int]:
-    """``PUT /users/email-change`` — confirm a change of address."""
+    """``PUT /users/email`` — confirm a change of address.
+
+    The link goes to the **new** address: following it proves the person owns
+    that mailbox. Mailing it to the current address only proved they own the
+    account, so anyone could attach an address they do not control (a new
+    colleague's, say) and collect the invitations later sent to it.
+    """
     new_email = (new_email or "").strip().lower()
+    try:
+        validate_email(new_email)
+    except DjangoValidationError:
+        return {"error": "Enter a valid email address."}, BAD_REQUEST
     if User.all_objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
         return {"error": "A user with that email already exists."}, BAD_REQUEST
 
@@ -402,6 +474,7 @@ def issue_email_change(
         subject="Confirm your new email for AGARI",
         template="change_email",
         link=link,
+        to=[new_email],
     ):
         return {"error": "Failed to send confirmation email"}, SERVER_ERROR
 
@@ -409,5 +482,4 @@ def issue_email_change(
         "message": "Confirmation email sent successfully",
         "user_id": str(user.pk),
         "new_email": new_email,
-        "link": link,
     }, status.HTTP_200_OK

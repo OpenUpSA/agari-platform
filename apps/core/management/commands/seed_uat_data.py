@@ -6,7 +6,7 @@ development; this one seeds the exact personas and fixtures the acceptance
 suite (``tests/uat/``) logs in as. Same rules: idempotent, refuses to run
 outside ``DEBUG`` unless ``--force``, never called by the deploy path.
 
-Accounts (all ``@agari.localhost``, password via ``AGARI_SEED_PASSWORD``):
+Accounts (all ``@agari.localhost``, signed in by emailed link):
 
 ================  =========================================================
 TE-OWNER         organisation owner (full control)
@@ -24,8 +24,8 @@ TE-INV           NOT created — the guide wants a fresh invitee mailbox
 ================  =========================================================
 
 Org-partial is the role for project-scoped collaborators: it grants nothing
-(``Role.from_org_role`` maps it to None) but makes them members of the org so
-``visible_projects`` shows them the org's private Project A.
+(``Role.from_org_role`` maps it to None) and shows no project by itself — they
+see private Project A through their project membership.
 
 Steps: 1a accounts + orgs, 1b projects + memberships, 1c
 submissions/isolates/files + search indexing (all in this file).
@@ -56,8 +56,6 @@ from apps.submissions.models import Isolate, Submission, SubmissionFile
 
 __all__ = ["Command"]
 
-DEFAULT_PASSWORD_ENV = "AGARI_SEED_PASSWORD"
-DEFAULT_PASSWORD = "agari-seed"
 
 DESCRIPTION = "Seeded by `manage.py seed_uat_data` for the UAT run."
 
@@ -374,18 +372,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
-            "--password-env",
-            default=DEFAULT_PASSWORD_ENV,
-            help=(
-                "Environment variable holding the password for every seeded "
-                f"user. Defaults to {DEFAULT_PASSWORD_ENV} (falls back to "
-                f"'{DEFAULT_PASSWORD}')."
-            ),
-        )
-        parser.add_argument(
             "--schemas-dir",
-            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", "")
-            or str(PACKAGED_SCHEMAS_DIR),
+            default=os.environ.get("AGARI_SEED_SCHEMAS_DIR", "") or str(PACKAGED_SCHEMAS_DIR),
             help=(
                 "Directory of per-pathogen JSON schemas — required, the UAT "
                 "projects are built on them. Defaults to "
@@ -424,7 +412,6 @@ class Command(BaseCommand):
         # Groups for the global roles have to exist before anyone joins them.
         sync_roles()
 
-        password = os.environ.get(options["password_env"]) or DEFAULT_PASSWORD
         raw_schemas_dir = options["schemas_dir"]
         if not raw_schemas_dir:
             raise CommandError(
@@ -441,13 +428,11 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             orgs = self._seed_organisations()
-            users = self._seed_users(password, orgs)
+            users = self._seed_users(orgs)
             # System reference data first: every pathogen + schema, with this
             # run's JSON — the same loader seed_dev_data and
             # `manage.py load_system` use, so no run can leave a stale schema.
-            pathogens = load_pathogens(
-                schemas_dir, description=DESCRIPTION, out=self.stdout.write
-            )
+            pathogens = load_pathogens(schemas_dir, description=DESCRIPTION, out=self.stdout.write)
             projects = self._seed_projects(pathogens, orgs, users)
             isolate_ids = self._seed_submissions(projects, users)
 
@@ -457,8 +442,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"Seeded {len(ORG_NAMES)} organisations, {len(users)} UAT "
                 f"accounts, {len(projects)} projects and {len(isolate_ids)} "
-                f"isolates (password: ${options['password_env']} or "
-                f"'{DEFAULT_PASSWORD}')."
+                "isolates (sign in by emailed link)."
             )
         )
         self.stdout.write(
@@ -485,7 +469,7 @@ class Command(BaseCommand):
 
     # -- users --------------------------------------------------------------
 
-    def _seed_users(self, password: str, orgs: dict[str, Organisation]) -> dict[str, Any]:
+    def _seed_users(self, orgs: dict[str, Organisation]) -> dict[str, Any]:
         """``{key: user}`` for every persona; org memberships follow their role.
 
         Re-seeding also *repairs* accounts a previous run disabled (RBAC-07
@@ -510,8 +494,6 @@ class Command(BaseCommand):
                 },
             )
             if created:
-                user.set_password(password)
-                user.save(update_fields=["password"])
                 self.stdout.write(f"  user: {email}")
             should_be_active = key != DISABLED_KEY
             if user.is_active != should_be_active:
@@ -533,8 +515,6 @@ class Command(BaseCommand):
             },
         )
         if created:
-            xorg.set_password(password)
-            xorg.save(update_fields=["password"])
             self.stdout.write(f"  user: {uat_email('te-xorg')}")
         add_org_member(cross_org, xorg, OrgRole.OWNER)
         users["te-xorg"] = xorg
@@ -582,9 +562,7 @@ class Command(BaseCommand):
                     user=users[key], project=project, deleted_at__isnull=True
                 ).first()
                 if membership is None:
-                    ProjectMembership.objects.create(
-                        user=users[key], project=project, role=role
-                    )
+                    ProjectMembership.objects.create(user=users[key], project=project, role=role)
                 elif membership.role != role:
                     membership.role = role
                     membership.save(update_fields=["role"])
@@ -712,9 +690,7 @@ class Command(BaseCommand):
             s3.put_object(file.object_id, payload, content_type="text/tab-separated-values")
 
     @staticmethod
-    def _isolate_data(
-        stem: str, isolate_id: str, n: int, schema: dict[str, Any]
-    ) -> dict[str, Any]:
+    def _isolate_data(stem: str, isolate_id: str, n: int, schema: dict[str, Any]) -> dict[str, Any]:
         """Schema-valid row for pathogen ``stem`` — three layers, so a new
         pathogen needs no branch here:
 
@@ -811,9 +787,7 @@ class Command(BaseCommand):
         from apps.activity.models import ActivityLog
 
         projects = list(
-            Project.all_objects.filter(
-                Q(name__in=list(UAT_PROJECTS)) | Q(name__startswith="UAT")
-            )
+            Project.all_objects.filter(Q(name__in=list(UAT_PROJECTS)) | Q(name__startswith="UAT"))
         )
         orgs = list(Organisation.all_objects.filter(name__in=[n for n, _ in ORG_NAMES]))
         User = get_user_model()  # noqa: N806

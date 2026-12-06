@@ -9,17 +9,16 @@ realm segment: AGARI is single-tenant, so everything sits directly under
 Endpoint                 Notes
 =======================  =========================================================
 ``GET  /.well-known/openid-configuration``  discovery document
-``POST /protocol/openid-connect/token``     password / refresh_token /
-                                            client_credentials / authorization_code
+``POST /protocol/openid-connect/token``     refresh_token / authorization_code
 ``POST /protocol/openid-connect/token/introspect``  RFC 7662 introspection
 ``GET  /protocol/openid-connect/userinfo``  Bearer-protected profile
 ``GET  /protocol/openid-connect/certs``     JWKS (RS256 in production)
 ``GET  /magic-link``                        replaces the Keycloak magic-link extension
 =======================  =========================================================
 
-``client_credentials`` signs in as a *service account*, so the token carries a
-``sub`` and the API can authorise it — see
-:mod:`apps.accounts.service_accounts`. ``authorization_code`` is the magic-link
+There are no machine accounts and no passwords: every token belongs to a real
+user who proved they hold the mailbox.
+``authorization_code`` is the magic-link
 callback the SPA implements: the ``code`` it posts is the one-time sign-in token
 from the emailed link, exchanged here for a session.
 
@@ -35,7 +34,7 @@ import logging
 from typing import Any
 
 from django.conf import settings
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import get_user_model
 from django.http import Http404
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -49,7 +48,6 @@ from apps.core.drf import AgariPermissionMixin
 from apps.invites.acceptance import accept_login_link
 
 from .serializers import whoami_payload
-from .service_accounts import ServiceAccountUnavailable, resolve_service_account
 from .tokens import (
     AgariAccessToken,
     AgariRefreshToken,
@@ -62,26 +60,6 @@ from .tokens import (
 logger = logging.getLogger(__name__)
 
 User = get_user_model()
-
-#: Clients that may mint tokens without a user (machine-to-machine) and without
-#: proving a client secret. Kept for the Song/Score integrations in the Helm
-#: stack, which were configured as *public* clients.
-PUBLIC_CLIENT_TYPES = {"public"}
-
-
-def _client_can_authenticate(request: Request) -> bool:
-    """Best-effort client authentication for the token endpoint."""
-    client_id = request.data.get("client_id") or request.POST.get("client_id")
-    if not client_id:
-        return True  # password/refresh grants are user-credential based
-
-    if client_id in settings.KEYCLOAK_TRUSTED_CLIENT_IDS:
-        return True
-    secret = request.data.get("client_secret") or request.POST.get("client_secret")
-    if secret:
-        return secret in settings.KEYCLOAK_CLIENT_SECRETS.values()
-    # No secret supplied: allowed only for the public clients we know about.
-    return client_id in {settings.KEYCLOAK_CLIENT_ID, settings.KEYCLOAK_FRONTEND_CLIENT_ID}
 
 
 class OpenIDConfigurationView(AgariPermissionMixin, APIView):
@@ -104,22 +82,15 @@ class TokenView(AgariPermissionMixin, APIView):
     permission_classes = [AllowAny]
 
     def post(self, request: Request) -> Response:
-        if not _client_can_authenticate(request):
-            return Response(
-                {"error": "invalid_client", "error_description": "Invalid client credentials"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        grant_type = request.data.get("grant_type") or "password"
+        # No client authentication: the only clients are public (the SPA), and
+        # both grants carry their own credential (a single-use link code or a
+        # signed refresh token). ``client_id``/``client_secret`` are ignored.
+        grant_type = request.data.get("grant_type") or ""
 
         if grant_type == "refresh_token":
             return self._refresh(request)
-        if grant_type == "client_credentials":
-            return self._client_credentials(request)
         if grant_type == "authorization_code":
             return self._authorization_code(request)
-        if grant_type in {"password", "urn:ietf:params:oauth:grant-type:token-exchange"}:
-            return self._password(request)
         return Response(
             {"error": "unsupported_grant_type", "error_description": f"Unsupported: {grant_type}"},
             status=status.HTTP_400_BAD_REQUEST,
@@ -157,65 +128,6 @@ class TokenView(AgariPermissionMixin, APIView):
             body["id_token"] = build_id_token(user)
         return keycloak_token_payload(body)
 
-    def _password(self, request: Request) -> Response:
-        # Keycloak's own field is ``username``; the legacy SPA posted ``email``.
-        username = request.data.get("username") or request.data.get("email")
-        password = request.data.get("password")
-        if not username or not password:
-            return Response(
-                {
-                    "error": "invalid_grant",
-                    "error_description": "username and password are required",
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        user = authenticate(request, username=username, password=password)
-        if user is None:
-            # ``ModelBackend`` refuses inactive users outright, so the two cases
-            # Keycloak distinguished have to be told apart here.
-            candidate = User.all_objects.filter(email__iexact=username).first()
-            if (
-                candidate is not None
-                and not candidate.is_active
-                and candidate.check_password(password)
-            ):
-                return Response(
-                    {"error": "invalid_grant", "error_description": "Account disabled"},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
-            return Response(
-                {
-                    "error": "invalid_grant",
-                    "error_description": "Invalid user credentials",
-                },
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-        if not user.is_active:
-            return Response(
-                {"error": "invalid_grant", "error_description": "Account disabled"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        claims = build_user_claims(user)
-        refresh = AgariRefreshToken.for_user(user)
-        for key, value in claims.items():
-            if key != "sub":
-                refresh[key] = value
-                refresh.access_token[key] = value
-        user.record_seen()
-        return Response(
-            keycloak_token_payload(
-                {
-                    **claims,
-                    "access_token": str(refresh.access_token),
-                    "refresh_token": str(refresh),
-                    "id_token": build_id_token(user),
-                    "jti": str(refresh.get("jti", "")),
-                }
-            )
-        )
-
     def _refresh(self, request: Request) -> Response:
         raw = request.data.get("refresh_token")
         if not raw:
@@ -252,32 +164,6 @@ class TokenView(AgariPermissionMixin, APIView):
                 }
             )
         )
-
-    def _client_credentials(self, request: Request) -> Response:
-        """``grant_type=client_credentials`` — sign in as the client's service account.
-
-        A machine token has to name a user, otherwise the API has nothing to
-        authorise (Keycloak has the same rule: the grant authenticates the
-        client's *service account*).
-        """
-        client_id = request.data.get("client_id", "")
-        if not client_id:
-            return Response(
-                {"error": "invalid_client", "error_description": "client_id is required"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        try:
-            user = resolve_service_account(client_id)
-        except ServiceAccountUnavailable as exc:
-            logger.error("client_credentials refused for '%s': %s", client_id, exc)
-            return Response(
-                {
-                    "error": "server_error",
-                    "error_description": "The client's service account is unavailable",
-                },
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-        return Response(self._user_token_body(user, azp=client_id, include_id_token=False))
 
     def _authorization_code(self, request: Request) -> Response:
         """``grant_type=authorization_code`` — the emailed sign-in link's code.
@@ -416,10 +302,12 @@ class CertsView(AgariPermissionMixin, APIView):
 class MagicLinkView(AgariPermissionMixin, APIView):
     """``GET /magic-link`` — replaces the Keycloak magic-link extension.
 
-    Admin-only: it mints a single-use sign-in URL for an arbitrary email address.
+    System-administrator only: it answers with a working single-use sign-in URL
+    for an arbitrary address, i.e. it lets the caller become that user. Nobody
+    short of a system administrator (who can already do anything) may hold that.
     """
 
-    agari_permission = "create_user"
+    agari_permission = "system_admin_access"
 
     def get(self, request: Request) -> Response:
         email = request.GET.get("email")
@@ -427,17 +315,14 @@ class MagicLinkView(AgariPermissionMixin, APIView):
         if not email or not redirect_uri:
             raise Http404
 
-        from apps.invites.services import SignInNotAllowed, create_login_link
+        from apps.invites.services import create_login_link
 
-        try:
-            link = create_login_link(
-                email=email,
-                redirect_uri=redirect_uri,
-                expiration_seconds=int(request.GET.get("expiration_seconds", 600)),
-                request=request,
-            )
-        except SignInNotAllowed as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        link = create_login_link(
+            email=email,
+            redirect_uri=redirect_uri,
+            expiration_seconds=int(request.GET.get("expiration_seconds", 600)),
+            request=request,
+        )
         return Response({"link": link.link, "user_id": link.user_id, "email": email})
 
 

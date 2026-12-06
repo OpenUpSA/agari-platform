@@ -53,7 +53,7 @@ class UserManager(BaseUserManager.from_queryset(UserQuerySet)):  # type: ignore[
         email = self.normalize_email(email).lower()
         extra.setdefault("username", email)
         user = self.model(email=email, **extra)
-        user.set_password(password)
+        user.set_unusable_password()
         user.save(using=self._db)
         return user
 
@@ -75,6 +75,24 @@ class UserManager(BaseUserManager.from_queryset(UserQuerySet)):  # type: ignore[
 
 class User(UUIDModel, AbstractBaseUser, PermissionsMixin):
     """Platform account. Identified by email, soft-deleted by default."""
+
+    # AGARI has no passwords: sign-in is only by a one-time emailed link. Any
+    # code path that tries to set one (createsuperuser, an admin form, a
+    # fixture) leaves the account with an unusable password instead, and no
+    # password ever checks out.
+    def set_password(self, raw_password: str | None) -> None:
+        self.set_unusable_password()
+
+    def check_password(self, raw_password: str | None) -> bool:
+        return False
+
+    def save(self, *args, **kwargs) -> None:
+        # A row created without going through the manager (get_or_create,
+        # fixtures, the admin) would otherwise store "", and Django counts ""
+        # as a usable password.
+        if not self.password:
+            self.set_unusable_password()
+        super().save(*args, **kwargs)
 
     email = models.EmailField(_("email address"), unique=True, db_index=True)
     username = models.CharField(
@@ -107,14 +125,6 @@ class User(UUIDModel, AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(
         default=False, help_text=_("Can sign in to the administration site.")
-    )
-    is_service_account = models.BooleanField(
-        default=False,
-        db_index=True,
-        help_text=_(
-            "Machine account a client_credentials token signs in as. Hidden from the "
-            "user directory and refused by the sign-in endpoints."
-        ),
     )
     date_joined = models.DateTimeField(default=timezone.now)
     last_seen_at = models.DateTimeField(null=True, blank=True)
@@ -159,11 +169,6 @@ class User(UUIDModel, AbstractBaseUser, PermissionsMixin):
     @property
     def is_deleted(self) -> bool:
         return self.deleted_at is not None
-
-    @property
-    def can_sign_in(self) -> bool:
-        """Machine accounts authenticate as their client, never through email."""
-        return not self.is_service_account
 
     # -- authorisation ------------------------------------------------------
 

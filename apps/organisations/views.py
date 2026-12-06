@@ -15,8 +15,9 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
-from apps.core.enums import OrgRole
+from apps.core.enums import ActivityType, OrgRole
 from apps.core.rbac import PermissionEngine
 from apps.core.utils import first_error_message
 
@@ -193,7 +194,29 @@ class OrganisationMemberView(AgariPermissionMixin, APIView):
         role = serializer.validated_data["role"]
 
         if serializer.validated_data.get("force_role"):
+            # Direct add / role change without an invitation. An owner change
+            # must be the owner's own decision (``change_org_owner``), not an
+            # admin's: making yourself owner here would demote the real one.
+            membership = OrganisationMembership.objects.filter(
+                organisation=organisation, user=user, deleted_at__isnull=True
+            ).first()
+            touches_owner = role == OrgRole.OWNER or (
+                membership is not None and membership.role == OrgRole.OWNER
+            )
+            if touches_owner and not PermissionEngine(request.user).check(
+                "change_org_owner", organisation
+            ):
+                return Response(
+                    {"error": "Only the owner can change who owns the organisation."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             add_org_member(organisation, user, role)
+            log_event(
+                ActivityType.ORG_USER_ADDED,
+                organisation.pk,
+                {"email": user.email, "role": role},
+                user=request.user,
+            )
             return Response(f"User role updated for organisation {organisation.pk}")
 
         from apps.invites.services import issue_organisation_invite
@@ -221,6 +244,9 @@ class OrganisationMemberRemovalView(AgariPermissionMixin, APIView):
         memberships = OrganisationMembership.objects.filter(
             user_id=user_id, deleted_at__isnull=True
         )
+        organisation_id = (request.data or {}).get("organisation_id")
+        if organisation_id:
+            memberships = memberships.filter(organisation_id=organisation_id)
         if not memberships.exists():
             return Response(
                 {"error": f"User {user_id} is not a member of any organisation"},
@@ -240,9 +266,11 @@ class OrganisationMemberRemovalView(AgariPermissionMixin, APIView):
             )
 
         for membership in memberships:
-            decision = PermissionEngine(request.user).check(
-                "remove_org_members", membership.organisation
+            # Removing the owner leaves the organisation without one.
+            permission = (
+                "change_org_owner" if membership.role == OrgRole.OWNER else "remove_org_members"
             )
+            decision = PermissionEngine(request.user).check(permission, membership.organisation)
             if not decision.granted:
                 return Response(
                     {"error": "Permission denied", "details": decision.as_details()},
@@ -252,6 +280,12 @@ class OrganisationMemberRemovalView(AgariPermissionMixin, APIView):
         removed = memberships[0].role
         for membership in memberships:
             membership.soft_delete()
+            log_event(
+                ActivityType.ORG_USER_REMOVED,
+                membership.organisation_id,
+                {"email": membership.user.email, "role": membership.role},
+                user=request.user,
+            )
         return Response(f"Removed role {removed}")
 
 
@@ -298,6 +332,9 @@ class OrganisationMemberListView(AgariPermissionMixin, APIView):
     """``GET /organisations/<org_id>/members/<user_id>`` — *additive*."""
 
     agari_permission = "view_org_members"
+
+    def get_permission_object(self):
+        return Organisation.all_objects.filter(pk=self.kwargs.get("org_id")).first()
 
     def get(self, request: Request, org_id: str, user_id: str) -> Response:
         membership = OrganisationMembership.objects.filter(

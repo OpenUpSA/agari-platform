@@ -92,8 +92,6 @@ Only the interesting ones — `values.yaml` has the rest, with comments.
 | `migrations.syncRoles` | `true` | Also run `manage.py sync_roles` (idempotent). |
 | `bootstrap.adminEmail` | `""` | First administrator: create/promote this account in the hook Job. Empty skips the step. |
 | `bootstrap.adminName` / `adminSurname` | `""` | Profile fields for `bootstrap.adminEmail`. |
-| `bootstrap.setPassword` | `false` | Force the `secret.adminPassword` value through when it comes from `existingSecret` (Helm cannot read it). Unset values in `secret.adminPassword` are used automatically. |
-| `bootstrap.resetPassword` | `false` | Also replace the password of an existing account. |
 | `bootstrap.superuser` | `false` | Make the account a Django superuser rather than just `system-admin`. |
 | `service.type` / `service.port` | `ClusterIP` / `80` | Service exposure. |
 | `ingress.enabled` | `true` | Create the Ingress. |
@@ -108,7 +106,6 @@ Only the interesting ones — `values.yaml` has the rest, with comments.
 | `config.hstsSeconds` | `31536000` | `SECURE_HSTS_SECONDS`. |
 | `config.siteUrl` / `config.frontendUrl` | derived / `""` | Public URLs used in invite emails and CORS checks. |
 | `config.corsAllowedOrigins` | `[]` | Extra allowed browser origins. |
-| `config.keycloak.*` | see `values.yaml` | Client ids and `clientSecrets` for confidential clients. |
 | `config.jwt.signingAlgorithm` | `HS256` | `HS256` or `RS256`/`RS384`/`RS512`. |
 | `config.jwt.accessTokenLifetimeMinutes` / `refreshTokenLifetimeDays` | `60` / `7` | Token lifetimes. |
 | `config.jwt.privateKeyPath` | `/etc/agari/jwt/private.pem` | Where the RS256 key is mounted (set automatically when the algorithm is RS\*). |
@@ -125,9 +122,7 @@ Only the interesting ones — `values.yaml` has the rest, with comments.
 | `secret.databasePassword` | generated | DB password for app and bundled PostgreSQL. |
 | `secret.objectStorageAccessKey` / `SecretKey` | required | S3/MinIO credentials. |
 | `secret.elasticsearchPassword` | `""` | Only used with `config.elasticsearch.username`. |
-| `secret.keycloakClientSecret` | `""` | Secret of the confidential `dms` client. |
 | `secret.sendgridApiKey` | `""` | Switches the mailer to SendGrid. |
-| `secret.adminPassword` | `""` | Password for `bootstrap.adminEmail`. Used whenever set; empty means the administrator starts passwordless (invite/magic-link flow). |
 | `secret.jwtPrivateKey` | `""` | PEM private key; required when `config.jwt.signingAlgorithm` is `RS*`, ignored for `HS256` (prefer `existingSecret`). |
 | `existingSecret` | `""` | Use a pre-existing Secret instead of the chart-managed one. |
 | `extraEnv` / `extraEnvFrom` | `[]` | Extra environment for every container. |
@@ -145,8 +140,7 @@ environment variable then reads from it. Required keys:
 | `objectStorageAccessKey`, `objectStorageSecretKey` | S3/MinIO auth |
 
 Optional keys (their env vars are `optional: true`, so omitting them is safe):
-`elasticsearchPassword`, `keycloakClientSecret`, `sendgridApiKey`, `emailPassword`
-(SMTP password) and `adminPassword` (the `bootstrap.adminEmail` password).
+`elasticsearchPassword`, `sendgridApiKey` and `emailPassword` (SMTP password).
 
 `jwt-private-key.pem` is different: with `config.jwt.signingAlgorithm` set to
 `RS*` it is **required** (the pods will not start without it), and with `HS256` it
