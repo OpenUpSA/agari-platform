@@ -19,7 +19,6 @@ import json
 import logging
 from typing import Any
 
-from django.conf import settings
 from django.db.models import Q
 from rest_framework import status
 from rest_framework.request import Request
@@ -30,10 +29,10 @@ from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import IsolateStatus, SubmissionStatus
 from apps.core.rbac import accessible_project_ids, draft_project_ids, own_draft_submission_ids
 from apps.projects.models import Project
-from apps.submissions.models import Isolate, Submission
+from apps.submissions.models import Submission
 
 from .backend import SearchUnavailable, get_backend
-from .sync import BULK_SIZE
+from .sync import BULK_SIZE, indexable_isolates
 
 logger = logging.getLogger(__name__)
 
@@ -343,7 +342,7 @@ def normalize_client_query(data: Any) -> Any:
       kept inside composite aggregation sources, which accept it, and dropped
       everywhere else, where Elasticsearch would refuse the query.
 
-    Raises ``ValueError`` when the body is not JSON-serialisable.
+    ``data`` is a parsed JSON body, so it always serialises back.
     """
     data = json.loads(json.dumps(data).replace(".keyword", ""))
     return _drop_missing_bucket(data)
@@ -394,11 +393,8 @@ class SearchView(AgariPermissionMixin, APIView):
         if not data:
             return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
 
-        try:
-            data = normalize_client_query(data)
-        except (TypeError, ValueError):
-            return Response({"error": "Invalid query body"}, status=status.HTTP_400_BAD_REQUEST)
-
+        # A parsed JSON body always serialises back, so this cannot raise.
+        data = normalize_client_query(data)
         if not isinstance(data, dict):
             return Response({"error": "Invalid query body"}, status=status.HTTP_400_BAD_REQUEST)
         try:
@@ -449,23 +445,12 @@ class ReindexView(AgariPermissionMixin, APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-    def _queryset(self):
-        # Same join as the legacy SQL: isolates of submissions of live projects.
-        return Isolate.objects.filter(
-            deleted_at__isnull=True,
-            submission__project__deleted_at__isnull=True,
-        ).order_by("pk")
-
     def _reindex_batch(self, batch_size: int, offset: int) -> dict[str, Any]:
         backend = get_backend()
         backend.require_available()
-        queryset = self._queryset()
+        queryset = indexable_isolates().order_by("pk")
         total = queryset.count()
-        batch = list(
-            queryset.select_related(
-                "submission", "submission__project", "submission__project__pathogen"
-            )[offset : offset + batch_size]
-        )
+        batch = list(queryset[offset : offset + batch_size])
 
         # One existence check for the whole batch (``terms`` on the document id)
         # instead of the legacy per-isolate search request.
@@ -507,19 +492,11 @@ class ReindexView(AgariPermissionMixin, APIView):
         }
 
     def _indexed_ids(self, isolate_ids: list[str]) -> set[str]:
-        if not isolate_ids:
-            return set()
         try:
-            response = get_backend().client.search(
-                index=settings.ELASTICSEARCH_INDEX,
-                query={"terms": {"id": isolate_ids}},
-                size=len(isolate_ids),
-                _source=False,
-            )
-        except Exception as exc:
+            return set(get_backend().fetch_documents(isolate_ids))
+        except SearchUnavailable as exc:
             logger.warning("Could not check which isolates are already indexed: %s", exc)
             return set()
-        return {hit["_id"] for hit in response.get("hits", {}).get("hits", [])}
 
 
 class ReindexSingleView(AgariPermissionMixin, APIView):
@@ -528,7 +505,7 @@ class ReindexSingleView(AgariPermissionMixin, APIView):
     agari_permission = "system_admin_access"
 
     def post(self, request: Request, submission_id: str) -> Response:
-        from .sync import indexable_isolates, sync_submission
+        from .sync import sync_submission
 
         isolates = indexable_isolates().filter(submission_id=submission_id).count()
         try:

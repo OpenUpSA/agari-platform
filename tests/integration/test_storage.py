@@ -74,6 +74,13 @@ def test_missing_objects_and_buckets_are_reported(live_storage, settings):
         live_storage.put_object(uuid.uuid4(), b"x")
     with pytest.raises(ObjectStorageError):
         list(live_storage.iter_objects())
+    with pytest.raises(ObjectStorageError, match="Failed to delete"):
+        live_storage.delete_object(uuid.uuid4())
+
+
+def test_deleting_an_absent_object_is_not_an_error(live_storage):
+    live_storage.ensure_bucket()  # already there: nothing to do
+    live_storage.delete_object(uuid.uuid4())
 
 
 def test_storage_orphans_lists_objects_no_row_refers_to(live_storage, project):

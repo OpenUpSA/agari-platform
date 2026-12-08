@@ -265,3 +265,90 @@ def test_spa_queries_work_through_the_search_endpoint(
     }
     # Published public + private + the admin's draft; semi-private counts too.
     assert buckets == {"South Africa": 6, "Kenya": 2}
+
+
+# ---------------------------------------------------------------------------
+# What the cluster refuses
+# ---------------------------------------------------------------------------
+def test_a_document_the_mapping_rejects_fails_the_bulk_request(live_search):
+    """Bulk errors arrive in the body with a 200; they must still fail the sync."""
+    good = {"id": str(uuid.uuid4()), "created_at": "2024-03-05 10:00:00"}
+    bad = {"id": str(uuid.uuid4()), "created_at": "not a date"}
+
+    assert live_search.index_isolates([good]) is True
+    assert live_search.index_isolates([good, bad]) is False
+
+
+def test_operations_on_a_missing_index_fail_cleanly(live_search, settings):
+    from apps.search.backend import ElasticsearchBackend, SearchUnavailable
+
+    # A name the cluster refuses outright (indices must be lowercase).
+    broken = ElasticsearchBackend(index="Agari-Not-Valid")
+
+    assert broken.ensure_index() is False
+    assert broken.delete_by_query({"match_all": {}}) is False
+    assert broken.index_isolates([{"id": "x"}]) is False
+    # Item 404s mean "already gone", which is what a delete wants.
+    assert broken.delete_documents(["x"]) is True
+    with pytest.raises(SearchUnavailable, match="Search failed"):
+        broken.search({"query": {"match_all": {}}})
+    with pytest.raises(SearchUnavailable, match="Reading the index failed"):
+        broken.fetch_documents(["x"])
+    with pytest.raises(SearchUnavailable, match="Reading the index failed"):
+        list(broken.iter_documents())
+
+
+def test_deleting_documents_that_are_already_gone_succeeds(live_search):
+    assert live_search.ensure_index() is True  # already there: left alone
+    assert live_search.delete_documents([str(uuid.uuid4())]) is True
+    assert live_search.delete_documents([]) is True
+    assert live_search.fetch_documents([]) == {}
+
+
+# ---------------------------------------------------------------------------
+# operator reindex
+# ---------------------------------------------------------------------------
+def test_the_operator_reindex_fills_an_empty_index_in_pages(
+    live_search, world, api, authenticate, system_admin
+):
+    live_search.client.delete_by_query(
+        index=live_search.index, query={"match_all": {}}, refresh=True
+    )
+    authenticate(system_admin)
+
+    first = api.post("/search/reindex?batch_size=6").json()
+    second = api.post(f"/search/reindex?batch_size=6&offset={first['progress']['next_offset']}")
+
+    assert (first["reindexed"], first["has_more"]) == (6, True)
+    assert second.json()["reindexed"] == 4
+    assert len(stored(live_search)) == 10
+    # Documents already in the index are left as they are.
+    again = api.post("/search/reindex?batch_size=20").json()
+    assert (again["processed"], again["reindexed"]) == (10, 0)
+
+
+def test_the_operator_reindex_reports_refused_documents(
+    live_search, world, api, authenticate, system_admin, monkeypatch
+):
+    live_search.client.delete_by_query(
+        index=live_search.index, query={"match_all": {}}, refresh=True
+    )
+    monkeypatch.setattr(type(live_search), "index_isolates", lambda self, docs: False)
+    authenticate(system_admin)
+
+    payload = api.post("/search/reindex?batch_size=3").json()
+
+    assert payload["reindexed"] == 0
+    assert len(payload["failures"]) == 3
+
+
+def test_reindexing_one_submission_reports_a_refused_sync(
+    live_search, world, api, authenticate, system_admin, monkeypatch
+):
+    monkeypatch.setattr(type(live_search), "delete_by_query", lambda self, query: False)
+    authenticate(system_admin)
+
+    response = api.post(f"/search/reindex/{world['public'].pk}")
+
+    assert response.status_code == 503
+    assert "Reindexing error" in response.json()["error"]
