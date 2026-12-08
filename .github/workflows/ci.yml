@@ -1,0 +1,72 @@
+# Tests, lint and migrations on every pull request and every push to master.
+#
+# The suite runs against Postgres, the database production uses: SQLite and
+# Postgres differ in ways the suite has caught (jsonb does not keep key order).
+# Coverage fails the job below `fail_under` in pyproject.toml.
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # The version the chart ships (Django 6.1 needs 15 or newer).
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: agari
+          POSTGRES_PASSWORD: agari
+          POSTGRES_DB: agari
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agari"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AGARI_TEST_DATABASE_URL: postgres://agari:agari@localhost:5432/agari
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --frozen --python 3.13
+
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Migrations are up to date
+        run: DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py makemigrations --check --dry-run
+
+      - name: Django checks
+        run: DJANGO_SETTINGS_MODULE=config.settings.test uv run python manage.py check
+
+      - name: Tests with coverage
+        run: uv run pytest -q -p no:cacheprovider --cov --cov-report=term --cov-report=xml
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f coverage.xml ]; then
+            rate=$(python3 -c "import xml.etree.ElementTree as E; r=E.parse('coverage.xml').getroot(); print(round(float(r.get('line-rate'))*100, 1))")
+            echo "Line coverage: ${rate}% (gate in pyproject.toml, line and branch combined)" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -54,16 +54,15 @@ class Command(BaseCommand):
             # Only reachable by an explicit `--schemas-dir ""`.
             raise CommandError("No --schemas-dir given (empty string)")
 
-        pathogens = load_pathogens(
-            schemas_dir, out=self.stdout.write
-        )
+        pathogens = load_pathogens(schemas_dir, out=self.stdout.write)
 
-        index = "skipped" if options["skip_index"] else (
-            "created" if ensure_search_index() else "unavailable"
+        index = (
+            "skipped"
+            if options["skip_index"]
+            else ("created" if ensure_search_index() else "unavailable")
         )
         self.stdout.write(
             self.style.SUCCESS(
-                f"Loaded {len(pathogens)} pathogens with their schemas "
-                f"(search index: {index})."
+                f"Loaded {len(pathogens)} pathogens with their schemas (search index: {index})."
             )
         )

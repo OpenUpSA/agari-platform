@@ -70,6 +70,22 @@ ignore = ["E501"]
 [tool.ruff.lint.isort]
 known-first-party = ["apps", "config"]
 
+[tool.coverage.run]
+branch = true
+source = ["apps", "config"]
+omit = ["*/migrations/*"]
+
+[tool.coverage.report]
+# CI fails below this. Raise it as coverage improves; never lower it.
+fail_under = 82
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "\\.\\.\\.$",
+]
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py", "*_test.py"]
