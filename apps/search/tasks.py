@@ -10,6 +10,10 @@ code on their own thread.
 
 Failures are logged, never raised: an Elasticsearch outage must not turn a
 successful upload into a 500.
+
+Write paths do not call these: they call :func:`apps.search.sync.schedule`,
+which makes the index match the database for a whole submission or project.
+What is left here serves the operator endpoints and the seed commands.
 """
 
 from __future__ import annotations
@@ -25,25 +29,17 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "BULK_SIZE",
-    "delete_isolate_documents",
-    "delete_isolate_documents_now",
-    "delete_submission_documents",
-    "delete_submission_documents_now",
     "index_isolates",
     "index_isolates_now",
-    "update_project_visibility",
-    "update_project_visibility_now",
 ]
 
 BULK_SIZE = 500
 
 
 def _isolate_queryset(isolate_ids=None):
-    from apps.submissions.models import Isolate
+    from .sync import indexable_isolates
 
-    queryset = Isolate.objects.select_related(
-        "submission", "submission__project", "submission__project__pathogen"
-    ).filter(deleted_at__isnull=True)
+    queryset = indexable_isolates()
     if isolate_ids is not None:
         queryset = queryset.filter(pk__in=list(isolate_ids))
     return queryset
@@ -68,45 +64,11 @@ def index_isolates(isolate_ids=None) -> int:
     return indexed
 
 
-@task(queue_name="search")
-def update_project_visibility(project_id, visibility: str) -> bool:
-    """Re-stamp the ``visibility`` field of every document in a project."""
-    try:
-        return get_backend().update_project_visibility(project_id, visibility)
-    except Exception:
-        logger.exception("Updating visibility for project %s failed", project_id)
-        return False
-
-
-@task(queue_name="search")
-def delete_isolate_documents(isolate_ids) -> bool:
-    isolate_ids = [str(pk) for pk in isolate_ids]
-    if not isolate_ids:
-        return True
-    try:
-        return get_backend().delete_isolates(isolate_ids)
-    except Exception:
-        logger.exception("Removing isolates %s from the index failed", isolate_ids)
-        return False
-
-
-@task(queue_name="search")
-def delete_submission_documents(submission_id) -> bool:
-    try:
-        return get_backend().delete_submission(submission_id)
-    except Exception:
-        logger.exception("Removing submission %s from the index failed", submission_id)
-        return False
-
-
 #: Inline handles. ``django.tasks`` objects are not callable, so a caller that
 #: needs the work done before answering (a view reporting how many documents
 #: were written, a worker that must index before it settles a status) calls
 #: ``*_now(...)``; a caller that can wait uses ``<name>.enqueue(...)``.
 index_isolates_now = index_isolates.func
-update_project_visibility_now = update_project_visibility.func
-delete_isolate_documents_now = delete_isolate_documents.func
-delete_submission_documents_now = delete_submission_documents.func
 
 
 def chunks(items, size: int = BULK_SIZE):

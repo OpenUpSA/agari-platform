@@ -13,7 +13,7 @@ import logging
 import tempfile
 import time
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from django.conf import settings
@@ -33,7 +33,7 @@ from apps.core.enums import (
 )
 from apps.organisations.models import OrganisationMembership
 from apps.projects.models import Project, ProjectMembership
-from apps.search import tasks as search_tasks
+from apps.search import sync as search_sync
 from apps.storage import s3
 from apps.storage.keys import object_key
 from apps.storage.s3 import ObjectStorageError
@@ -53,7 +53,6 @@ __all__ = [
     "file_summary",
     "get_project",
     "get_submission",
-    "index_isolates",
     "is_project_member",
     "list_submissions",
     "publish_isolates",
@@ -263,26 +262,10 @@ def file_summary(file: SubmissionFile) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Elasticsearch (best effort: the database is the source of truth)
 # ---------------------------------------------------------------------------
-def index_isolates(isolates: Iterable[Isolate]) -> bool:
-    """Index isolates through the search task layer.
-
-    The legacy app used Elasticsearch as a write-through cache; if it was down,
-    validation failed halfway. Here indexing is best effort and
-    ``POST /search/reindex`` repairs whatever was missed, so a search outage
-    cannot block an upload. Returns whether every isolate was indexed.
-    """
-    isolate_ids = [isolate.pk for isolate in isolates]
-    if not isolate_ids:
-        return True
-    return search_tasks.index_isolates_now(isolate_ids) == len(isolate_ids)
-
-
-def delete_isolate_documents(isolate_ids: Sequence[Any]) -> None:
-    search_tasks.delete_isolate_documents_now(isolate_ids)
-
-
-def delete_submission_documents(submission_id: Any) -> None:
-    search_tasks.delete_submission_documents_now(submission_id)
+def sync_search(submission_id: Any) -> None:
+    """Bring the submission's search documents in line with the database once
+    the current transaction commits (see :mod:`apps.search.sync`)."""
+    search_sync.schedule(search_sync.SUBMISSION, submission_id)
 
 
 # ---------------------------------------------------------------------------
@@ -542,7 +525,6 @@ def replace_isolates(
     submission_id = submission.pk
 
     previous = list(Isolate.objects.filter(submission_id=submission_id).only("id", "object_id"))
-    delete_isolate_documents([isolate.pk for isolate in previous])
     # Only the per-isolate copies are removed. Whether the previous run split
     # the FASTA is read from the stored file rows, not from this request: an
     # isolate of an unsplit run points at the uploaded FASTA itself, which must
@@ -572,7 +554,6 @@ def replace_isolates(
         )
 
     created: list[Isolate] = []
-    to_index: list[Isolate] = []
     for index, row in enumerate(rows):
         tsv_row = index + 1
         isolate_id = str(row.get("isolate_id") or "").strip()
@@ -608,12 +589,9 @@ def replace_isolates(
             status=IsolateStatus.ERROR if errors else IsolateStatus.VALIDATED,
         )
         created.append(isolate)
-        if not errors:
-            to_index.append(isolate)
     Isolate.objects.bulk_create(created, batch_size=500)
 
-    if to_index:
-        index_isolates(to_index)
+    sync_search(submission_id)
 
     schema_errors = [isolate for isolate in created if isolate.status == IsolateStatus.ERROR]
     validated = [isolate for isolate in created if isolate.status == IsolateStatus.VALIDATED]
@@ -707,11 +685,7 @@ def publish_isolates(submission: Submission, user: Any = None) -> int:
         submission.status = SubmissionStatus.PUBLISHED
         submission.save(update_fields=["status", "updated_at"])
 
-    index_isolates(
-        Isolate.objects.filter(
-            submission_id=submission.pk, status=IsolateStatus.PUBLISHED
-        ).select_related("submission__project")
-    )
+    sync_search(submission.pk)
     _log_submission_event(
         ActivityType.SUBMISSION_PUBLISHED, submission, user, {"sample_count": count}
     )
@@ -726,11 +700,7 @@ def unpublish_isolates(submission: Submission, user: Any = None) -> int:
         submission.status = SubmissionStatus.VALIDATED
         submission.save(update_fields=["status", "updated_at"])
 
-    index_isolates(
-        Isolate.objects.filter(
-            submission_id=submission.pk, status=IsolateStatus.VALIDATED
-        ).select_related("submission__project")
-    )
+    sync_search(submission.pk)
     _log_submission_event(
         ActivityType.SUBMISSION_UNPUBLISHED, submission, user, {"sample_count": count}
     )
@@ -766,12 +736,11 @@ def purge_submission(submission: Submission) -> None:
         .values_list("object_id", flat=True)
     )
 
-    delete_submission_documents(submission_id)
-
     with transaction.atomic():
         Isolate.objects.filter(submission_id=submission_id).delete()
         SubmissionFile.objects.filter(submission_id=submission_id).delete()
         Submission.objects.filter(pk=submission_id).delete()
+    sync_search(submission_id)
 
     for object_id in {*object_ids, *isolate_object_ids}:
         _delete_object(object_id)

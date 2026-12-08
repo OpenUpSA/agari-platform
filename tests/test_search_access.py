@@ -45,7 +45,7 @@ def test_a_strangers_search_excludes_private_projects(
         "bool": {
             "filter": [
                 {"term": {"status": "published"}},
-                {"terms": {"visibility": ["public"]}},
+                {"terms": {"submission_id": []}},
             ]
         }
     }
@@ -80,19 +80,22 @@ def test_semi_private_records_stay_with_members_but_count_for_everyone(
     dashboard) include semi-private data for everyone."""
     project.privacy = Privacy.SEMI_PRIVATE
     project.save(update_fields=["privacy"])
+    published = Submission.objects.create(
+        project=project, submission_name="Done", status=SubmissionStatus.PUBLISHED
+    )
     authenticate(plain_user)
 
     api.post("/search/", {"query": {"match_all": {}}})
-    assert "semi-private" not in str(search.search_body), "a row query"
+    assert str(published.pk) not in str(search.search_body), "a row query"
 
     api.post("/search/", {"size": 0, "aggs": {"c": {"terms": {"field": "country"}}}})
-    assert "semi-private" in str(search.search_body), "an aggregation-only query"
+    assert str(published.pk) in str(search.search_body), "an aggregation-only query"
 
     api.post(
         "/search/",
         {"size": 0, "aggs": {"c": {"terms": {"field": "x"}, "aggs": {"h": {"top_hits": {}}}}}},
     )
-    assert "semi-private" not in str(search.search_body), "top_hits returns rows"
+    assert str(published.pk) not in str(search.search_body), "top_hits returns rows"
 
 
 def test_a_contributor_searches_their_own_drafts_only(
@@ -117,10 +120,11 @@ def test_a_contributor_searches_their_own_drafts_only(
 
     api.post("/search/", {"query": {"match_all": {}}})
 
-    body = str(search.search_body)
-    assert str(mine.pk) in body
-    assert str(theirs.pk) not in body
-    assert str(published.pk) not in body, "published rows come through the published clause"
+    should = search.search_body["query"]["bool"]["filter"]["bool"]["should"]
+    drafts, published_clause = should
+    assert drafts == {"terms": {"submission_id": [str(mine.pk)]}}
+    assert str(theirs.pk) not in str(search.search_body)
+    assert str(published.pk) in str(published_clause), "published rows come through here"
 
 
 def test_a_viewer_gets_no_draft_clause(api, authenticate, project, user_factory, search):

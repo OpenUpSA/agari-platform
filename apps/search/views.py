@@ -20,15 +20,17 @@ import logging
 from typing import Any
 
 from django.conf import settings
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
-from apps.core.enums import IsolateStatus
+from apps.core.enums import IsolateStatus, SubmissionStatus
 from apps.core.rbac import accessible_project_ids, draft_project_ids, own_draft_submission_ids
-from apps.submissions.models import Isolate
+from apps.projects.models import Project
+from apps.submissions.models import Isolate, Submission
 
 from .backend import SearchUnavailable, get_backend
 from .tasks import BULK_SIZE
@@ -46,38 +48,83 @@ DEFAULT_BATCH_SIZE = 500
 MAX_BATCH_SIZE = 2000
 
 
+def _live(project_ids) -> list[str]:
+    """``project_ids`` without the soft-deleted projects."""
+    if not project_ids:
+        return []
+    return sorted(
+        str(pk) for pk in Project.objects.filter(pk__in=project_ids).values_list("pk", flat=True)
+    )
+
+
+def published_submission_ids(user, *, rows: bool = True) -> list[str]:
+    """Published submissions whose records (or, ``rows=False``, counts) ``user``
+    may read, straight from the database.
+
+    A submission of a live project qualifies when it is published and its
+    project is one the caller may see (a member, or an organisation-wide role)
+    or has an open visibility: public for records, public or semi-private for
+    counts. Publishing is all-or-nothing per submission, so this is the whole
+    published set.
+    """
+    project_ids = accessible_project_ids(user) if user is not None else []
+    visibilities = ROW_VISIBILITIES if rows else OPEN_VISIBILITIES
+    readable = Q(project__privacy__in=visibilities)
+    if project_ids:
+        readable |= Q(project_id__in=project_ids)
+    return sorted(
+        str(pk)
+        for pk in Submission.objects.filter(
+            readable, status=SubmissionStatus.PUBLISHED, project__deleted_at__isnull=True
+        ).values_list("pk", flat=True)
+    )
+
+
 def access_filter(user, *, rows: bool = True) -> dict[str, Any]:
     """The filter appended to every search query.
 
     A document is admitted when either holds:
 
-    * it belongs to a project whose unpublished data the caller may see in full
-      (its admins, and its organisation's owners and admins) — every status;
+    * it belongs to a live project whose unpublished data the caller may see
+      in full (its admins, and its organisation's owners and admins) — every
+      status;
     * it belongs to an unpublished submission the caller created and may still
       upload to (a contributor's own draft);
-    * it is **published** and belongs to a project the caller may see (a
-      member, or an organisation-wide role) or to a public project — or, when
-      the query returns no rows (``rows=False``: counts and charts only), to a
-      semi-private project. Semi-private records are for members; everyone else
-      gets the aggregated view the dashboard shows (UAT RBAC-06).
+    * it is **published** and belongs to a submission that
+      :func:`published_submission_ids` admits — a project the caller may see,
+      a public project, or, when the query returns no rows (``rows=False``:
+      counts and charts only), a semi-private project. Semi-private records are
+      for members; everyone else gets the aggregated view the dashboard shows
+      (UAT RBAC-06).
 
-    Fails closed for an anonymous caller: published documents of the open
-    visibilities only, exactly like a signed-in user with no project roles.
+    Every decision comes from the database: which submissions are published,
+    which projects are public, which still exist. The document's own
+    ``visibility`` field is not consulted, and its ``status`` only narrows
+    further (an isolate left behind in an otherwise published submission). So
+    unpublishing, a privacy change or a deletion takes effect on the next query
+    even if the index has not caught up yet: a stale index fails closed.
+
+    Fails closed for an anonymous caller: published documents of public
+    projects only, exactly like a signed-in user with no project roles.
     """
-    project_ids = accessible_project_ids(user) if user is not None else []
-    draft_ids = draft_project_ids(user) if user is not None else []
+    draft_ids = _live(draft_project_ids(user)) if user is not None else []
     own_drafts = own_draft_submission_ids(user) if user is not None else []
+    if own_drafts:
+        own_drafts = sorted(
+            str(pk)
+            for pk in Submission.objects.filter(
+                pk__in=own_drafts, project__deleted_at__isnull=True
+            ).values_list("pk", flat=True)
+        )
 
-    visibilities = OPEN_VISIBILITIES if not rows else ROW_VISIBILITIES
-    readable: dict[str, Any] = {"terms": {"visibility": visibilities}}
-    if project_ids:
-        readable = {
-            "bool": {
-                "should": [{"terms": {"project_id": project_ids}}, readable],
-                "minimum_should_match": 1,
-            }
+    published = {
+        "bool": {
+            "filter": [
+                {"term": {"status": PUBLISHED}},
+                {"terms": {"submission_id": published_submission_ids(user, rows=rows)}},
+            ]
         }
-    published = {"bool": {"filter": [{"term": {"status": PUBLISHED}}, readable]}}
+    }
     should: list[dict[str, Any]] = []
     if draft_ids:
         should.append({"terms": {"project_id": draft_ids}})
@@ -493,20 +540,24 @@ class ReindexSingleView(AgariPermissionMixin, APIView):
     agari_permission = "system_admin_access"
 
     def post(self, request: Request, submission_id: str) -> Response:
-        from .tasks import index_isolates_now
+        from .sync import indexable_isolates, sync_submission
 
-        isolate_ids = list(
-            Isolate.objects.filter(
-                submission_id=submission_id, deleted_at__isnull=True
-            ).values_list("pk", flat=True)
-        )
-        indexed = index_isolates_now(isolate_ids)
+        isolates = indexable_isolates().filter(submission_id=submission_id).count()
+        try:
+            get_backend().require_available()
+            sync_submission(submission_id)
+        except Exception as exc:
+            logger.exception("Reindexing submission %s failed", submission_id)
+            return Response(
+                {"error": f"Reindexing error: {exc}"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response(
             {
-                "message": f"Reindexed {indexed} isolates of submission {submission_id}.",
+                "message": f"Reindexed {isolates} isolates of submission {submission_id}.",
                 "submission_id": str(submission_id),
-                "isolates": len(isolate_ids),
-                "reindexed": indexed,
+                "isolates": isolates,
+                "reindexed": isolates,
                 "batch_size": BULK_SIZE,
             }
         )

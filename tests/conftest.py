@@ -284,6 +284,35 @@ def object_store(monkeypatch) -> FakeObjectStore:
 # ---------------------------------------------------------------------------
 # Elasticsearch
 # ---------------------------------------------------------------------------
+def _query_matches(query: dict, doc: dict) -> bool:
+    """Evaluate the subset of the query DSL the platform's own writes use."""
+    ((kind, body),) = query.items()
+    if kind == "match_all":
+        return True
+    if kind == "ids":
+        return str(doc.get("_id")) in {str(value) for value in body["values"]}
+    if kind == "term":
+        ((field, value),) = body.items()
+        return str(doc.get(field)) == str(value)
+    if kind == "terms":
+        ((field, values),) = body.items()
+        return str(doc.get(field)) in {str(value) for value in values}
+    if kind == "bool":
+
+        def listed(key):
+            clauses = body.get(key, [])
+            return clauses if isinstance(clauses, list) else [clauses]
+
+        ok = all(_query_matches(c, doc) for c in listed("filter") + listed("must"))
+        ok = ok and not any(_query_matches(c, doc) for c in listed("must_not"))
+        should = listed("should")
+        if should:
+            needed = body.get("minimum_should_match", 1)
+            ok = ok and sum(_query_matches(c, doc) for c in should) >= needed
+        return ok
+    raise AssertionError(f"unexpected clause {kind}")
+
+
 class FakeSearchClient:
     """Minimal Elasticsearch client: records what was indexed/deleted."""
 
@@ -311,24 +340,44 @@ class FakeSearchClient:
                 pending_action = operation.get("index") or operation.get("create")
                 continue
             if "delete" in operation:
-                self.documents.pop(str(operation["delete"]["_id"]), None)
+                doc_id = str(operation["delete"]["_id"])
+                if self.documents.pop(doc_id, None) is not None:
+                    self.deleted.append(doc_id)
                 continue
             if pending_action is not None:
                 self.documents[str(pending_action["_id"])] = operation
                 pending_action = None
         return {"errors": False, "items": []}
 
-    def search(self, index, body):  # noqa: A002 - ES client signature
-        self.search_body = body
-        return self.search_response
+    def search(self, index, body=None, **kwargs):  # noqa: A002 - ES client signature
+        if body is not None:
+            self.search_body = body
+            return self.search_response
+        # ``fetch_documents`` / ``iter_documents``: answer from ``documents``.
+        query = kwargs.get("query") or {"match_all": {}}
+        hits = sorted(
+            (
+                {"_id": doc_id, "_source": doc, "sort": [doc_id]}
+                for doc_id, doc in self.documents.items()
+                if _query_matches(query, {**doc, "_id": doc_id})
+            ),
+            key=lambda hit: hit["_id"],
+        )
+        if after := kwargs.get("search_after"):
+            hits = [hit for hit in hits if hit["_id"] > after[0]]
+        return {"hits": {"hits": hits[: kwargs.get("size", 10)]}}
 
-    def delete_by_query(self, index, body, **kwargs):  # noqa: A002
+    def delete_by_query(self, index, query=None, **kwargs):  # noqa: A002
         self.index_calls.append("delete_by_query")
-        return {"deleted": len(self.documents)}
-
-    def update_by_query(self, index, body, **kwargs):  # noqa: A002
-        self.index_calls.append("update_by_query")
-        return {"updated": len(self.documents)}
+        doomed = [
+            doc_id
+            for doc_id, doc in self.documents.items()
+            if _query_matches(query, {**doc, "_id": doc_id})
+        ]
+        for doc_id in doomed:
+            del self.documents[doc_id]
+            self.deleted.append(doc_id)
+        return {"deleted": len(doomed)}
 
     class indices:  # noqa: N801 - mirrors the ES client attribute
         @staticmethod
@@ -359,7 +408,13 @@ def search(monkeypatch, settings) -> FakeSearchClient:
         "apps.search.backend.get_backend",
         "apps.search.views.get_backend",
         "apps.search.tasks.get_backend",
+        "apps.search.sync.get_backend",
+        "apps.search.reconcile.get_backend",
         "apps.submissions.views.get_backend",
     ):
         monkeypatch.setattr(target, lambda backend=backend: backend)
+    # Tests run inside a transaction that never commits, so ``on_commit``
+    # callbacks would never fire: run search syncs at once instead. The
+    # commit-time behaviour has its own test (``test_search_sync.py``).
+    monkeypatch.setattr("apps.search.sync.on_commit", lambda func, robust=False: func())
     return client

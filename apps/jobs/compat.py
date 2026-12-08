@@ -60,6 +60,7 @@ _TASK_NAMES: dict[str, str] = {
     "apps.search.tasks.delete_submission_documents": "delete_submission_documents",
     "apps.search.tasks.delete_isolate_documents": "delete_isolate_documents",
     "apps.search.tasks.update_project_visibility": "update_project_visibility",
+    "apps.search.sync.sync_task": "search_sync",
 }
 
 
