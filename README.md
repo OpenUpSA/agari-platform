@@ -102,7 +102,8 @@ worker when they are there, and skips otherwise. CI provides them; locally:
 
 ```console
 docker run -d --name es -p 9200:9200 -e discovery.type=single-node \
-  -e xpack.security.enabled=false docker.elastic.co/elasticsearch/elasticsearch:7.17.15
+  -e xpack.security.enabled=false -e ES_JAVA_OPTS="-Xms512m -Xmx512m" \
+  docker.elastic.co/elasticsearch/elasticsearch:7.17.15
 docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=agari \
   -e MINIO_ROOT_PASSWORD=agari-secret bitnamilegacy/minio:2025.5.24-debian-12-r5
 AGARI_TEST_ELASTICSEARCH_URL=http://localhost:9200 \
@@ -110,6 +111,10 @@ AGARI_TEST_S3_ENDPOINT=http://localhost:9000 \
 AGARI_TEST_S3_ACCESS_KEY=agari AGARI_TEST_S3_SECRET_KEY=agari-secret \
 uv run pytest tests/integration
 ```
+
+Keep `ES_JAVA_OPTS`: without it Elasticsearch takes half the machine's RAM for
+its heap (15 GiB on a 30 GiB laptop) and keeps it, which is enough to run a
+desktop out of memory next to a k3d stack. CI sets the same 512 MiB.
 
 Coverage is gated at 100% (line and branch) in CI, which runs the integration
 tests on Postgres. Search and object storage are only exercised there, so a
