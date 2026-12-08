@@ -44,6 +44,41 @@ class Pathogen(BaseModel):
         return self.name
 
 
+#: Key under which a schema stores its column order. Postgres ``jsonb`` does
+#: not keep object key order (it sorts keys by length), so the order of
+#: ``properties`` is lost once a schema has been saved. A list keeps its order.
+COLUMN_ORDER_KEY = "x-column-order"
+
+
+def with_column_order(document: dict) -> dict:
+    """Return ``document`` with ``x-column-order`` naming every property once.
+
+    An existing order is kept, without names that are no longer properties.
+    Missing properties are appended in the order the document lists them. Only
+    a document that has not been through ``jsonb`` (a schema file, an API
+    request) still lists them in their original order.
+    """
+    if not isinstance(document, dict):
+        return document
+    properties = document.get("properties")
+    if not isinstance(properties, dict):
+        return document
+    current = document.get(COLUMN_ORDER_KEY)
+    order = [name for name in current if name in properties] if isinstance(current, list) else []
+    order = list(dict.fromkeys(order))
+    order += [name for name in properties if name not in order]
+    if current == order:
+        return document
+    return {**document, COLUMN_ORDER_KEY: order}
+
+
+def column_order(document: dict | None) -> list[str]:
+    """The schema's columns in template order."""
+    document = with_column_order(document or {})
+    order = document.get(COLUMN_ORDER_KEY)
+    return list(order) if isinstance(order, list) else []
+
+
 class Schema(BaseModel):
     """A versioned JSON Schema describing a submission TSV."""
 
@@ -80,6 +115,7 @@ class Schema(BaseModel):
                 .first()
             )
             self.version = (last or 0) + 1
+        self.schema = with_column_order(self.schema)
         super().save(*args, **kwargs)
 
     @property

@@ -15,7 +15,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from apps.pathogens.models import Pathogen, Schema
+from apps.pathogens.models import COLUMN_ORDER_KEY, Pathogen, Schema, with_column_order
 from apps.pathogens.system_seed import PACKAGED_SCHEMAS_DIR, PATHOGENS
 
 pytestmark = pytest.mark.django_db
@@ -40,7 +40,9 @@ def test_packaged_schemas_seed_a_complete_system_with_no_arguments():
         # The stored document is the file, byte for byte (parsed).
         stored = pathogen.schema.schema
         on_disk = json.loads((PACKAGED_SCHEMAS_DIR / f"{stem}.json").read_text())
-        assert stored == on_disk, f"{stem} schema drifted from the packaged file"
+        assert stored == with_column_order(on_disk), f"{stem} schema drifted from the packaged file"
+        # The template order survives jsonb, which sorts object keys.
+        assert stored[COLUMN_ORDER_KEY] == list(on_disk["properties"])
     assert f"Loaded {len(PATHOGENS)} pathogens" in out
     # Test settings have no Elasticsearch — that must not fail the seed.
     assert "search index: unavailable" in out
@@ -80,15 +82,13 @@ def test_a_changed_schema_reaches_the_database(tmp_path):
     # …and back: the packaged content wins again on the next default run.
     run()
     on_disk = json.loads((PACKAGED_SCHEMAS_DIR / "cholera.json").read_text())
-    assert Pathogen.objects.get(name="Cholera").schema.schema == on_disk
+    assert Pathogen.objects.get(name="Cholera").schema.schema == with_column_order(on_disk)
 
 
 def test_a_missing_schema_file_fails_the_whole_run(tmp_path):
     for stem in PATHOGENS:
         if stem != "cholera":
-            (tmp_path / f"{stem}.json").write_text(
-                json.dumps({"type": "object", "properties": {}})
-            )
+            (tmp_path / f"{stem}.json").write_text(json.dumps({"type": "object", "properties": {}}))
 
     with pytest.raises(CommandError, match="cholera"):
         run("--schemas-dir", str(tmp_path))
