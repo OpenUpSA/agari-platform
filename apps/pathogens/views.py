@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
-from apps.core.utils import first_error_message
+from apps.core.utils import first_error_message, parse_uuid
 
 from .models import Pathogen, Schema
 from .serializers import (
@@ -40,9 +40,6 @@ class PathogenListCreateView(AgariPermissionMixin, APIView):
     #: ``GET`` is public (the legacy route had no decorator at all).
     agari_permissions = {"POST": "create_pathogen"}
     public = True
-
-    def _authenticated_for_write(self, request: Request) -> bool:
-        return request.method != "POST"
 
     def get(self, request: Request) -> Response:
         include_deleted = request.GET.get("deleted", "false").lower() == "true"
@@ -142,8 +139,8 @@ class PathogenDetailView(AgariPermissionMixin, APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             name = pathogen.name
-            with transaction.atomic():
-                Pathogen.all_objects.filter(pk=pathogen.pk).delete()
+            # ``.delete()`` on these querysets is a soft delete.
+            pathogen.hard_delete()
             return Response(
                 {"message": f'Pathogen "{name}" permanently deleted', "delete_type": "hard"}
             )
@@ -170,11 +167,8 @@ class PathogenRestoreView(AgariPermissionMixin, APIView):
             return Response(
                 {"error": "Pathogen not found or not deleted"}, status=status.HTTP_404_NOT_FOUND
             )
-        if Pathogen.objects.filter(name=pathogen.name).exclude(pk=pathogen.pk).exists():
-            return Response(
-                {"error": "Cannot restore: A pathogen with this name already exists"},
-                status=status.HTTP_409_CONFLICT,
-            )
+        # Names are unique across deleted rows too (a database constraint), so
+        # a restore cannot collide with a live pathogen.
         pathogen.restore()
         return Response(
             {
@@ -195,7 +189,7 @@ class SchemaListCreateView(AgariPermissionMixin, APIView):
         queryset = Schema.objects.select_related("pathogen").order_by("pathogen__name", "-version")
         pathogen_id = request.GET.get("pathogen_id")
         if pathogen_id:
-            queryset = queryset.filter(pathogen_id=pathogen_id)
+            queryset = queryset.filter(pathogen_id=parse_uuid(pathogen_id))
         return Response(SchemaListItemSerializer(queryset, many=True).data)
 
     def post(self, request: Request) -> Response:
@@ -213,7 +207,7 @@ class SchemaListCreateView(AgariPermissionMixin, APIView):
             )
 
         metadata = serializer.validated_data["metadata"]
-        pathogen = Pathogen.objects.filter(pk=metadata["pathogen_id"]).first()
+        pathogen = Pathogen.objects.filter(pk=parse_uuid(metadata["pathogen_id"])).first()
         if pathogen is None:
             return Response({"error": "Pathogen not found"}, status=status.HTTP_404_NOT_FOUND)
 

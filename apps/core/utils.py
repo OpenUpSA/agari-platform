@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 
 def first_error_message(errors: Any) -> str:
@@ -29,3 +30,17 @@ def first_error_message(errors: Any) -> str:
     if errors is None:
         return ""
     return str(errors)
+
+
+def parse_uuid(value: Any) -> UUID | None:
+    """``value`` as a UUID, or ``None`` when it is missing or malformed.
+
+    Ids from request bodies and query strings go through this before they reach
+    a UUID column: Django raises on a malformed one, which would be a 500.
+    ``filter(pk=None)`` matches nothing, so callers can pass the result straight
+    to a lookup and answer "not found".
+    """
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None

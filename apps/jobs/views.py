@@ -12,12 +12,14 @@ import logging
 from typing import Any
 
 from django.contrib.auth import get_user_model
+from django_tasks_db.models import DBTaskResult
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
+from apps.core.utils import parse_uuid
 from apps.organisations.models import Organisation
 from apps.projects.models import Project
 from apps.submissions.models import Isolate, Submission
@@ -31,14 +33,6 @@ User = get_user_model()
 __all__ = ["AdminJobDetailView", "AdminJobListView", "AdminStatsView"]
 
 JOB_STATUSES = ("pending", "in_progress", "done", "failed")
-
-
-def _task_results():
-    """The django-tasks result table, imported lazily so the app can boot
-    without a configured task backend (system checks, docs builds)."""
-    from django_tasks_db.models import DBTaskResult
-
-    return DBTaskResult
 
 
 class AdminStatsView(AgariPermissionMixin, APIView):
@@ -71,10 +65,7 @@ class AdminStatsView(AgariPermissionMixin, APIView):
         from django.db.models import Count
 
         counts = dict.fromkeys(JOB_STATUSES, 0)
-        try:
-            rows = _task_results().objects.values("status").annotate(total=Count("status"))
-        except Exception:  # pragma: no cover - task table missing
-            return counts
+        rows = DBTaskResult.objects.values("status").annotate(total=Count("status"))
         for row in rows:
             counts[status_to_legacy(row["status"])] = row["total"]
         return counts
@@ -86,7 +77,7 @@ class AdminJobListView(AgariPermissionMixin, APIView):
     agari_permission = "system_admin_access"
 
     def get(self, request: Request) -> Response:
-        results = _task_results().objects.all().order_by("-enqueued_at")
+        results = DBTaskResult.objects.all().order_by("-enqueued_at")
         limit = request.GET.get("limit")
         if limit:
             try:
@@ -115,10 +106,7 @@ class AdminJobDetailView(AgariPermissionMixin, APIView):
     agari_permission = "system_admin_access"
 
     def _result(self, job_id: str):
-        try:
-            return _task_results().objects.filter(pk=job_id).first()
-        except Exception:  # invalid UUID or missing table
-            return None
+        return DBTaskResult.objects.filter(pk=parse_uuid(job_id)).first()
 
     def _not_found(self, job_id: str) -> Response:
         return Response(

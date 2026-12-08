@@ -70,15 +70,6 @@ class ProjectWriteSerializer(serializers.Serializer):
 
     writable_fields = ("name", "description", "pathogen_id", "privacy")
 
-    def validate_pathogen_id(self, value: Any) -> Any:
-        if value is None:
-            return None
-        from apps.pathogens.models import Pathogen
-
-        if not Pathogen.all_objects.filter(pk=value).exists():
-            raise serializers.ValidationError(f'Pathogen with id "{value}" not found')
-        return value
-
 
 class ProjectUserSerializer(serializers.ModelSerializer):
     """The legacy project-user payload (a Keycloak user summary)."""
@@ -168,8 +159,6 @@ def role_buckets(project: Project) -> dict[str, list[User]]:
         for user in User.objects.filter(pk__in=effective).order_by("surname", "name", "email")
     }
     buckets: dict[str, list[User]] = {role: [] for role in ProjectRole.values}
-    for user_id in users:
-        role = effective.get(user_id)
-        if role in buckets:
-            buckets[role].append(users[user_id])
+    for user_id, user in users.items():
+        buckets[effective[user_id]].append(user)
     return buckets

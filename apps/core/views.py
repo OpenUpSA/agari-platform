@@ -142,7 +142,9 @@ class PermissionsCheckView(AgariPermissionMixin, APIView):
         if model_name is None:
             return None
         model = apps.get_model(*model_name)
-        return model.all_objects.filter(pk=resource_id).first()
+        from apps.core.utils import parse_uuid
+
+        return model.all_objects.filter(pk=parse_uuid(resource_id)).first()
 
 
 # ---------------------------------------------------------------------------

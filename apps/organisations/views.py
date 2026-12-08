@@ -19,7 +19,7 @@ from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import ActivityType, OrgRole
 from apps.core.rbac import PermissionEngine
-from apps.core.utils import first_error_message
+from apps.core.utils import first_error_message, parse_uuid
 
 from .models import Organisation, OrganisationMembership
 from .serializers import (
@@ -242,11 +242,11 @@ class OrganisationMemberRemovalView(AgariPermissionMixin, APIView):
             return Response({"error": "User ID is required"}, status=status.HTTP_400_BAD_REQUEST)
 
         memberships = OrganisationMembership.objects.filter(
-            user_id=user_id, deleted_at__isnull=True
+            user_id=parse_uuid(user_id), deleted_at__isnull=True
         )
         organisation_id = (request.data or {}).get("organisation_id")
         if organisation_id:
-            memberships = memberships.filter(organisation_id=organisation_id)
+            memberships = memberships.filter(organisation_id=parse_uuid(organisation_id))
         if not memberships.exists():
             return Response(
                 {"error": f"User {user_id} is not a member of any organisation"},

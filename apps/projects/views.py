@@ -8,7 +8,6 @@ authorisation checks delegate to :class:`apps.core.rbac.PermissionEngine`.
 from __future__ import annotations
 
 from typing import Any
-from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Q
@@ -21,7 +20,7 @@ from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import ActivityType, ProjectRole
 from apps.core.rbac import PermissionEngine, accessible_project_ids
-from apps.core.utils import first_error_message
+from apps.core.utils import first_error_message, parse_uuid
 from apps.pathogens.models import Pathogen
 
 from .models import Project, ProjectMembership
@@ -90,21 +89,18 @@ class ProjectListCreateView(AgariPermissionMixin, APIView):
 
         queryset = visible_projects(request.user)
 
+        for name, value in (
+            ("organisation_id", filter_org_id),
+            ("pathogen_id", filter_pathogen_id),
+        ):
+            if value and parse_uuid(value) is None:
+                return Response(
+                    {"error": f"Invalid {name} format: {value}. Must be a valid UUID."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         if filter_org_id:
             queryset = queryset.filter(organisation_id=filter_org_id)
         if filter_pathogen_id:
-            try:
-                UUID(filter_pathogen_id)
-            except (TypeError, ValueError):
-                return Response(
-                    {
-                        "error": (
-                            f"Invalid pathogen_id format: {filter_pathogen_id}. "
-                            "Must be a valid UUID."
-                        )
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
             queryset = queryset.filter(pathogen_id=filter_pathogen_id)
         if search_term:
             queryset = queryset.filter(
@@ -162,7 +158,7 @@ class ProjectListCreateView(AgariPermissionMixin, APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        pathogen = Pathogen.all_objects.filter(pk=pathogen_id).first()
+        pathogen = _pathogen(pathogen_id)
         if pathogen is None:
             return Response(
                 {"error": f'Pathogen with id "{pathogen_id}" not found'},
@@ -192,7 +188,7 @@ class ProjectListCreateView(AgariPermissionMixin, APIView):
 
         log_event(
             ActivityType.PROJECT_CREATED,
-            organisation.pk if organisation else project.pk,
+            organisation.pk,
             {"project_id": project.pk, "project_name": project.name, "privacy": privacy},
             user=request.user,
         )
@@ -244,7 +240,7 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
         if "description" in data:
             updates["description"] = data["description"] or ""
         if "pathogen_id" in data:
-            pathogen = Pathogen.all_objects.filter(pk=data["pathogen_id"]).first()
+            pathogen = _pathogen(data["pathogen_id"])
             if pathogen is None:
                 return Response(
                     {"error": f'Pathogen with id "{data["pathogen_id"]}" not found'},
@@ -407,7 +403,7 @@ class ProjectUsersView(AgariPermissionMixin, APIView):
 
         from apps.accounts.models import User
 
-        user = User.objects.filter(pk=user_id).first()
+        user = User.objects.filter(pk=parse_uuid(user_id)).first()
         if user is None:
             return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
@@ -508,7 +504,7 @@ def _log_project_deleted(project: Project, user, *, hard: bool) -> None:
     """Organisation-level record of a deleted project (UAT PROJ-04/PROF-04)."""
     log_event(
         ActivityType.PROJECT_DELETED,
-        project.organisation_id or project.pk,
+        project.organisation_id,
         {
             "project_id": project.pk,
             "project_name": project.name,
@@ -516,6 +512,11 @@ def _log_project_deleted(project: Project, user, *, hard: bool) -> None:
         },
         user=user,
     )
+
+
+def _pathogen(pathogen_id: Any) -> Pathogen | None:
+    """The pathogen, or ``None`` for an unknown or malformed id (not a 500)."""
+    return Pathogen.all_objects.filter(pk=parse_uuid(pathogen_id)).first()
 
 
 def _live_project(project_id: str) -> Project | None:

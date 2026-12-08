@@ -74,9 +74,9 @@ class PathogenWriteSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        # ``name`` is a required model field, so only the scientific name needs
+        # checking on create.
         if not self.instance:
-            if not attrs.get("name"):
-                raise serializers.ValidationError({"name": "Pathogen name is required"})
             if not attrs.get("scientific_name"):
                 raise serializers.ValidationError(
                     {"scientific_name": "Scientific name is required"}
@@ -122,13 +122,8 @@ class SchemaUploadSerializer(serializers.Serializer):
     file = serializers.FileField()
 
     def validate_metadata(self, value):
-        if isinstance(value, str):
-            import json
-
-            try:
-                value = json.loads(value)
-            except json.JSONDecodeError as exc:
-                raise serializers.ValidationError(f"Invalid JSON in metadata: {exc}") from exc
+        # JSONField has already parsed the multipart string ("Value must be
+        # valid JSON." when it is not).
         if not isinstance(value, dict):
             raise serializers.ValidationError("metadata must be a JSON object")
         if not value.get("name"):
