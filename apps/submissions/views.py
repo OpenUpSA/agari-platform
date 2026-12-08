@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from typing import Any
 
 from django.conf import settings
@@ -32,6 +33,8 @@ from apps.activity.services import log_event
 from apps.core.drf import AgariPermissionMixin
 from apps.core.enums import ActivityType, FileType, IsolateStatus, Privacy
 from apps.core.rbac import accessible_project_ids
+from apps.pathogens.models import column_order
+from apps.projects.models import Project
 from apps.search.backend import SearchUnavailable, get_backend
 from apps.storage import s3
 from apps.storage.keys import object_key
@@ -732,7 +735,7 @@ class DownloadIsolatesView(AgariPermissionMixin, APIView):
                     Q(submission__project__privacy=Privacy.PUBLIC)
                     | Q(submission__project_id__in=accessible_project_ids(request.user))
                 )
-                .select_related("submission__project")
+                .select_related("submission__project__pathogen__schema")
                 .order_by("tsv_row")
             )
             if not isolates:
@@ -740,7 +743,10 @@ class DownloadIsolatesView(AgariPermissionMixin, APIView):
                     {"error": "No valid isolates found"}, status=status.HTTP_404_NOT_FOUND
                 )
 
-            tsv_data = _build_tsv([isolate.isolate_data or {} for isolate in isolates])
+            tsv_data = _build_tsv(
+                [isolate.isolate_data or {} for isolate in isolates],
+                columns=_schema_columns(isolate.submission.project for isolate in isolates),
+            )
 
             download_links = []
             for isolate in isolates:
@@ -818,7 +824,10 @@ class DownloadQueryView(AgariPermissionMixin, APIView):
                 }
                 for hit in hits
             ]
-            return Response({"tsv_data": _build_tsv(rows)})
+            projects = Project.objects.filter(
+                pk__in=_valid_uuids((hit.get("_source") or {}).get("project_id") for hit in hits)
+            ).select_related("pathogen__schema")
+            return Response({"tsv_data": _build_tsv(rows, columns=_schema_columns(projects))})
         except Exception as exc:  # noqa: BLE001
             logger.exception("Error downloading isolates by query")
             return Response(
@@ -840,11 +849,45 @@ def _as_json(value: Any) -> Any:
     return value
 
 
-def _build_tsv(rows: list[dict[str, Any]]) -> str:
-    """TSV text using the column order of the first row, as the legacy code did."""
+def _valid_uuids(values) -> list[uuid.UUID]:
+    """The values that parse as UUIDs; search documents are not trusted to."""
+    parsed = []
+    for value in values:
+        try:
+            parsed.append(uuid.UUID(str(value)))
+        except (TypeError, ValueError):
+            continue
+    return parsed
+
+
+def _schema_columns(projects) -> list[str]:
+    """The template column order of the projects' schemas, merged in order."""
+    columns: dict[str, None] = {}
+    seen: set = set()
+    for project in projects:
+        pathogen = getattr(project, "pathogen", None)
+        schema = getattr(pathogen, "schema", None) if pathogen is not None else None
+        if schema is None or schema.pk in seen:
+            continue
+        seen.add(schema.pk)
+        columns.update(dict.fromkeys(column_order(schema.schema)))
+    return list(columns)
+
+
+def _build_tsv(rows: list[dict[str, Any]], columns: list[str] | None = None) -> str:
+    """TSV text: the schema's columns first, in template order, then any other
+    field in the order rows first show it.
+
+    Row dicts cannot supply the order: they come out of Postgres ``jsonb``,
+    which does not keep key order.
+    """
     if not rows:
         return ""
-    headers = list(rows[0].keys())
+    present: dict[str, None] = {}
+    for row in rows:
+        present.update(dict.fromkeys(row))
+    headers = [column for column in columns or [] if column in present]
+    headers += [key for key in present if key not in headers]
     lines = ["\t".join(headers)]
     for row in rows:
         lines.append("\t".join(_cell(row.get(header, "")) for header in headers))

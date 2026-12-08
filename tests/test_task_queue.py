@@ -9,9 +9,6 @@ named ``task(...)`` object leaves the path pointing at the plain function, and
 queueing then dies with ``SuspiciousOperation: ... does not point to a Task``.
 
 So: resolve every task the project defines, then queue and run one for real.
-
-The worker extracts sequences in a thread pool, so this module needs committed
-data — hence ``transaction=True``, as in the submission workflow tests.
 """
 
 from __future__ import annotations
@@ -31,7 +28,7 @@ from apps.jobs import compat
 from apps.submissions.models import Isolate, SubmissionFile
 from apps.submissions.tasks import validate_sequences
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = pytest.mark.django_db
 
 FASTA = ">ISO-1 first isolate\nACGTACGTACGTACGTACGT\n>ISO-2 second isolate\nTTTTGGGGCCCCAAAATTTT\n"
 

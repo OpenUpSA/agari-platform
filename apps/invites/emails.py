@@ -140,6 +140,8 @@ def _recipients_by_mailer(recipients: list[str]) -> dict[str, list[str]]:
     groups: dict[str, list[str]] = {}
     for address in recipients:
         domain = address.rpartition("@")[2].strip().lower()
-        mailer = "catcher" if catch and domain in catch and "catcher" in settings.MAILERS else "default"
+        mailer = (
+            "catcher" if catch and domain in catch and "catcher" in settings.MAILERS else "default"
+        )
         groups.setdefault(mailer, []).append(address)
     return groups

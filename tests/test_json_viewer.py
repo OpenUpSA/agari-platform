@@ -22,6 +22,7 @@ from django.urls import reverse
 
 from apps.core.templatetags import json_tree
 from apps.core.widgets import JSONViewerWidget, measure, summarise
+from apps.pathogens.models import with_column_order
 
 pytestmark = pytest.mark.django_db
 
@@ -463,7 +464,7 @@ def test_schema_saves_through_the_viewer(client, superuser, schema):
 
     assert response.status_code == 302
     schema.refresh_from_db()
-    assert schema.schema == updated
+    assert schema.schema == with_column_order(updated)
 
 
 def test_schema_page_rejects_broken_json(client, superuser, pathogen):

@@ -336,6 +336,10 @@ TASKS = {
     }
 }
 
+#: Wall-clock seconds one sequence-validation task may run. Isolates it has not
+#: reached by then are marked with a timeout error, and the submission settles.
+AGARI_SEQUENCE_TASK_BUDGET = env.int("AGARI_SEQUENCE_TASK_BUDGET", default=3600)
+
 # ---------------------------------------------------------------------------
 # Static files
 # ---------------------------------------------------------------------------
