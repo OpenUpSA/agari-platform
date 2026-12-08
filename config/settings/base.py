@@ -202,11 +202,6 @@ ENVIRONMENT = env("ENVIRONMENT", default="development")
 SITE_URL = env("SITE_URL").rstrip("/")
 FRONTEND_URL = env("FRONTEND_URL", default="").rstrip("/")
 
-#: ``X-User-Id`` impersonation header. Off by default: it lets a request act as
-#: the named user without a token. Enable only during a migration window, and
-#: only on an isolated network.
-AGARI_ALLOW_USER_ID_HEADER = env.bool("AGARI_ALLOW_USER_ID_HEADER", default=False)
-
 #: The ``/admin/stats`` and ``/admin/jobs`` JSON endpoints. They are
 #: ``system_admin_access``-gated and the React dashboard reads them, so they are
 #: on by default; set this to ``False`` to hide them. The Unfold admin at

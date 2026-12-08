@@ -180,16 +180,6 @@ class SyncReport:
             or self.group_permissions_revoked
         )
 
-    def as_dict(self) -> dict[str, object]:
-        return {
-            "roles_created": self.roles_created,
-            "roles_updated": self.roles_updated,
-            "permissions_created": self.permissions_created,
-            "permissions_updated": self.permissions_updated,
-            "group_permissions_assigned": self.group_permissions_assigned,
-            "group_permissions_revoked": self.group_permissions_revoked,
-        }
-
 
 def ensure_role_groups() -> dict[str, object]:
     """Return ``{role key: RoleDefinition}``, making sure every role has a group.

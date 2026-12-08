@@ -117,7 +117,6 @@ Only the interesting ones — `values.yaml` has the rest, with comments.
 | `config.behaviour.requireFastaFile` | `false` | Reject submissions without a FASTA file. |
 | `config.behaviour.publicDocs` | `false` | Serve `/api/schema`, `/docs`, `/redoc` without a token. |
 | `config.behaviour.exposeAdminApi` | `true` | Legacy `/admin/stats` and `/admin/jobs` (system-admin only). |
-| `config.behaviour.allowUserIdHeader` | `false` | Legacy `X-User-Id` impersonation. Never enable on a shared network. |
 | `secret.djangoSecretKey` | generated | `DJANGO_SECRET_KEY`; also signs HS256 tokens. |
 | `secret.databasePassword` | generated | DB password for app and bundled PostgreSQL. |
 | `secret.objectStorageAccessKey` / `SecretKey` | required | S3/MinIO credentials. |

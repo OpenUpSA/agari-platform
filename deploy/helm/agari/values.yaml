@@ -221,8 +221,6 @@ config:
     # Legacy /admin/stats and /admin/jobs, kept on because the dashboard calls
     # them (they stay system_admin_access-gated). Set false to hide them.
     exposeAdminApi: true
-    # Legacy X-User-Id impersonation header. Never enable on a shared network.
-    allowUserIdHeader: false
 
 # ---------------------------------------------------------------------------
 # Secrets. Set `existingSecret` to bring your own; otherwise the values below

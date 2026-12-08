@@ -29,12 +29,3 @@ def first_error_message(errors: Any) -> str:
     if errors is None:
         return ""
     return str(errors)
-
-
-def coerce_bool(value: Any, *, default: bool = False) -> bool:
-    """Interpret query-string booleans."""
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}

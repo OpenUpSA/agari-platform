@@ -191,7 +191,6 @@ MAIL_CATCH_DOMAINS: {{ toJson . | quote }}
 # --- behaviour switches ---------------------------------------------------
 AGARI_PUBLIC_DOCS: {{ .Values.config.behaviour.publicDocs | quote }}
 AGARI_EXPOSE_ADMIN_API: {{ .Values.config.behaviour.exposeAdminApi | quote }}
-AGARI_ALLOW_USER_ID_HEADER: {{ .Values.config.behaviour.allowUserIdHeader | quote }}
 ALLOW_DUPLICATE_ISOLATE_IDS: {{ .Values.config.behaviour.allowDuplicateIsolateIds | quote }}
 REQUIRE_FASTA_FILE: {{ .Values.config.behaviour.requireFastaFile | quote }}
 {{- end -}}

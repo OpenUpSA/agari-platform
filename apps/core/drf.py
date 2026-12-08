@@ -69,9 +69,6 @@ class AgariPermission(BasePermission):
         self.decision: PermissionDecision | None = None
         self.permission: str | None = None
 
-        if getattr(view, "permission_classes_override", None):
-            return True
-
         authenticated = bool(request.user and request.user.is_authenticated)
         permission = permission_for_request(view, request)
 
@@ -115,15 +112,6 @@ class AgariPermission(BasePermission):
             raise NoAuthorizationHeader()
         raise _denied(decision)
 
-    def has_object_permission(self, request, view, obj) -> bool:  # type: ignore[override]
-        permission = permission_for_request(view, request)
-        if permission is None:
-            return True
-        decision = PermissionEngine(request.user).check(permission, obj)
-        if not decision.granted:
-            raise _denied(decision)
-        return True
-
 
 class AgariPermissionMixin:
     """Installs :class:`AgariPermission` and adds :meth:`enforce_permission`."""
@@ -133,20 +121,9 @@ class AgariPermissionMixin:
     #: Set by concrete views; documents which resource the permission is scoped to.
     agari_resource: str | None = None
 
-    def enforce_permission(self, request, obj: Any = None, permission: str | None = None):
-        """Check ``permission`` (default: the view's) against ``obj`` or raise 403."""
-        required = permission or permission_for_request(self, request)
-        if required is None:
-            return None
-        decision = PermissionEngine(request.user).check(required, obj)
+    def enforce_permission(self, request, obj: Any = None, *, permission: str):
+        """Check ``permission`` against ``obj`` or raise 403."""
+        decision = PermissionEngine(request.user).check(permission, obj)
         if not decision.granted:
             raise _denied(decision)
         return decision
-
-    def check_agari_permission(
-        self, request, obj: Any = None, permission: str | None = None
-    ) -> bool:
-        required = permission or permission_for_request(self, request)
-        if required is None:
-            return True
-        return PermissionEngine(request.user).check(required, obj).granted
