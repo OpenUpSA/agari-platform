@@ -15,7 +15,6 @@ dependencies = [
     "django-unfold==0.108.0",
     "django-filter==26.1",
     "django-cors-headers==4.9.0",
-    "django-storages==1.14.6",
     "djangorestframework==3.18.2",
     "djangorestframework-simplejwt==5.5.1",
     "drf-spectacular==0.30.0",
@@ -79,10 +78,12 @@ known-first-party = ["apps", "config"]
 branch = true
 source = ["apps", "config"]
 omit = ["*/migrations/*"]
+# The settings tests load configurations in fresh interpreters; measure them too.
+patch = ["subprocess"]
 
 [tool.coverage.report]
 # CI fails below this. Raise it as coverage improves; never lower it.
-fail_under = 97
+fail_under = 100
 show_missing = true
 skip_covered = true
 exclude_also = [

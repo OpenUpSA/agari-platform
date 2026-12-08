@@ -340,8 +340,6 @@ AGARI_SEQUENCE_TASK_BUDGET = env.int("AGARI_SEQUENCE_TASK_BUDGET", default=3600)
 # ---------------------------------------------------------------------------
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-MEDIA_URL = "media/"
-MEDIA_ROOT = BASE_DIR / "media"
 
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
@@ -360,19 +358,6 @@ OBJECT_STORAGE_BUCKET = env("OBJECT_STORAGE_BUCKET", default="agari-data")
 OBJECT_STORAGE_REGION = env("OBJECT_STORAGE_REGION")
 OBJECT_STORAGE_USE_SSL = env("OBJECT_STORAGE_USE_SSL")
 
-if OBJECT_STORAGE_ENDPOINT:
-    STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
-    AWS_S3_ENDPOINT_URL = OBJECT_STORAGE_ENDPOINT
-    AWS_S3_ACCESS_KEY_ID = OBJECT_STORAGE_ACCESS_KEY
-    AWS_S3_SECRET_ACCESS_KEY = OBJECT_STORAGE_SECRET_KEY
-    AWS_STORAGE_BUCKET_NAME = OBJECT_STORAGE_BUCKET
-    AWS_S3_REGION_NAME = OBJECT_STORAGE_REGION
-    AWS_S3_USE_SSL = OBJECT_STORAGE_USE_SSL
-    AWS_S3_ADDRESSING_STYLE = "path"
-    AWS_S3_SIGNATURE_VERSION = "s3v4"
-    AWS_QUERYSTRING_AUTH = True
-    AWS_QUERYSTRING_EXPIRE = 3600
-    AWS_S3_FILE_OVERWRITE = False
 
 # ---------------------------------------------------------------------------
 # Search

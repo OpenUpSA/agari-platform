@@ -90,7 +90,7 @@ client calls both, so they must not be unified.
 ## Development
 
 ```console
-uv run pytest                     # ~800 tests: RBAC, URL contract, workflows, JWT, chart
+uv run pytest                     # ~1100 tests: RBAC, URL contract, workflows, JWT, chart
 uv run ruff check && uv run ruff format --check
 uv run manage.py check            # includes the AGARI RBAC/URL checks
 uv run manage.py check --deploy   # production settings
@@ -110,6 +110,11 @@ AGARI_TEST_S3_ENDPOINT=http://localhost:9000 \
 AGARI_TEST_S3_ACCESS_KEY=agari AGARI_TEST_S3_SECRET_KEY=agari-secret \
 uv run pytest tests/integration
 ```
+
+Coverage is gated at 100% (line and branch) in CI, which runs the integration
+tests on Postgres. Search and object storage are only exercised there, so a
+local `uv run pytest --cov` without those services reports less and fails the
+gate; run it with the variables above to match CI.
 
 `tests/fixtures/agari-index-mapping.json` is a copy of the stack chart's index
 mapping; update it when the chart's changes.
