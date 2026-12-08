@@ -98,7 +98,6 @@ THIRD_PARTY_APPS = [
     "django_filters",
     "corsheaders",
     "django_tasks_db",
-    "storages",
 ]
 
 LOCAL_APPS = [
