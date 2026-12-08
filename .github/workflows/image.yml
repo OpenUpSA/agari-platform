@@ -1,5 +1,7 @@
 # Builds the image on every push to master and pushes it to
-# ghcr.io/openupsa/agari-platform:<short commit hash>, the tag staging deploys.
+# ghcr.io/<repository owner>/agari-platform:<short commit hash> - for OpenUpSA,
+# ghcr.io/openupsa/agari-platform, the tag staging deploys; a fork pushes to its
+# own namespace (a fork's token cannot write to OpenUpSA's packages).
 # Pull requests build the image too (which runs `manage.py check`) but push nothing.
 name: image
 
@@ -21,7 +23,8 @@ jobs:
 
       - name: Image tag
         id: tag
-        run: echo "tag=ghcr.io/openupsa/agari-platform:${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        # Registry paths must be lower case; the owner name need not be.
+        run: echo "tag=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/agari-platform:${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
