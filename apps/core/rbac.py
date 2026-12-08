@@ -298,8 +298,8 @@ def _projects_of_organisations(organisation_ids: list[Any]) -> set[str]:
     }
 
 
-def _organisation_ids_with_roles(user: Any, roles: list[str] | None) -> list[Any]:
-    """Live memberships only, optionally limited to ``roles``.
+def _organisation_ids_with_roles(user: Any, roles: list[str]) -> list[Any]:
+    """Live memberships with one of ``roles``.
 
     ``primary_organisation`` is deliberately not consulted: it is set when a
     person first joins and is never cleared, so it outlives the membership.
@@ -307,9 +307,7 @@ def _organisation_ids_with_roles(user: Any, roles: list[str] | None) -> list[Any
     OrganisationMembership = apps.get_model(  # noqa: N806
         "organisations", "OrganisationMembership"
     )
-    rows = OrganisationMembership.objects.filter(user=user, deleted_at__isnull=True)
-    if roles is not None:
-        rows = rows.filter(role__in=roles)
+    rows = OrganisationMembership.objects.filter(user=user, role__in=roles, deleted_at__isnull=True)
     return list(rows.values_list("organisation_id", flat=True))
 
 
@@ -426,31 +424,22 @@ class PermissionEngine:
         self.user = user
         self._org_roles: dict[str, set[str]] | None = None
         self._project_roles: dict[str, set[str]] | None = None
-        self._global_roles: set[str] | None = None
 
     # -- membership caches --------------------------------------------------
-
-    @property
-    def global_roles(self) -> set[str]:
-        """Global role keys the user holds through Django groups."""
-        if self._global_roles is None:
-            self._global_roles = global_group_roles(self.user)
-        return self._global_roles
 
     @property
     def org_roles(self) -> dict[str, set[str]]:
         """``{organisation_id: {role, ...}}`` for the user."""
         if self._org_roles is None:
             self._org_roles = {}
-            if getattr(self.user, "is_authenticated", False):
-                OrganisationMembership = apps.get_model(  # noqa: N806
-                    "organisations", "OrganisationMembership"
-                )
-                rows = OrganisationMembership.objects.filter(
-                    user=self.user, deleted_at__isnull=True
-                ).values_list("organisation_id", "role")
-                for organisation_id, role in rows:
-                    self._org_roles.setdefault(str(organisation_id), set()).add(role)
+            OrganisationMembership = apps.get_model(  # noqa: N806
+                "organisations", "OrganisationMembership"
+            )
+            rows = OrganisationMembership.objects.filter(
+                user=self.user, deleted_at__isnull=True
+            ).values_list("organisation_id", "role")
+            for organisation_id, role in rows:
+                self._org_roles.setdefault(str(organisation_id), set()).add(role)
         return self._org_roles
 
     @property
@@ -458,22 +447,13 @@ class PermissionEngine:
         """``{project_id: {role, ...}}`` for the user."""
         if self._project_roles is None:
             self._project_roles = {}
-            if getattr(self.user, "is_authenticated", False):
-                ProjectMembership = apps.get_model("projects", "ProjectMembership")  # noqa: N806
-                rows = ProjectMembership.objects.filter(
-                    user=self.user, deleted_at__isnull=True
-                ).values_list("project_id", "role")
-                for project_id, role in rows:
-                    self._project_roles.setdefault(str(project_id), set()).add(role)
+            ProjectMembership = apps.get_model("projects", "ProjectMembership")  # noqa: N806
+            rows = ProjectMembership.objects.filter(
+                user=self.user, deleted_at__isnull=True
+            ).values_list("project_id", "role")
+            for project_id, role in rows:
+                self._project_roles.setdefault(str(project_id), set()).add(role)
         return self._project_roles
-
-    def active_roles(self) -> list[str]:
-        roles: list[str] = []
-        for role_set in self.org_roles.values():
-            roles.extend(str(Role.from_org_role(role)) for role in role_set)
-        for role_set in self.project_roles.values():
-            roles.extend(str(Role.from_project_role(role)) for role in role_set)
-        return list(dict.fromkeys(roles))
 
     # -- public API ---------------------------------------------------------
 
@@ -571,22 +551,9 @@ class PermissionEngine:
                     checks_performed=tuple(checks),
                 )
 
-        # 3. Global roles, held through their backing Django group. Organisations
-        #    and projects do not exist in this scheme, so a global role grants
-        #    its permissions everywhere.
-        global_keys = [key for key in required_roles if _is_global_key(key)]
-        if global_keys:
-            checks.append("global_role_check")
-            held = [key for key in global_keys if key in self.global_roles]
-            if held:
-                key = held[0]
-                return replace(
-                    decision,
-                    granted=True,
-                    granted_by=f"global_role:{key}",
-                    reason=f'User holds the "{key}" global role',
-                    checks_performed=tuple(checks),
-                )
+        # 3. Global roles need no check of their own: the registry's only global
+        #    role is system-admin, granted above (custom global roles can never
+        #    hold a registry permission; see ``apps.core.roles``).
 
         # 4. Organisation roles.
         if any(key in ORG_ROLE_KEYS for key in required_roles):
@@ -693,17 +660,10 @@ class PermissionEngine:
     def _denial_reason(
         required_roles: tuple[str, ...], *, org_id: str | None, project_id: str | None
     ) -> str:
-        if not required_roles:
-            return "Permission is not held"
         roles = ", ".join(required_roles)
         if org_id or project_id:
             return f'User does not hold any of the required roles ("{roles}") for this resource'
         return f'User does not hold any of the required roles ("{roles}")'
-
-
-def _is_global_key(key: str) -> bool:
-    """True for role keys that are neither an organisation nor a project role."""
-    return key not in ORG_ROLE_KEYS and key not in PROJECT_ROLE_KEYS
 
 
 def has_permission(user: Any, permission: str, obj: Any | None = None, **kwargs: Any) -> bool:

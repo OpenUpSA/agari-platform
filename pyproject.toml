@@ -82,7 +82,7 @@ omit = ["*/migrations/*"]
 
 [tool.coverage.report]
 # CI fails below this. Raise it as coverage improves; never lower it.
-fail_under = 95
+fail_under = 97
 show_missing = true
 skip_covered = true
 exclude_also = [

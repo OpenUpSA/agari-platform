@@ -101,7 +101,6 @@ class TokenView(AgariPermissionMixin, APIView):
         user,
         *,
         azp: str | None = None,
-        include_id_token: bool = True,
     ) -> dict[str, Any]:
         """The Keycloak ``/token`` response body for a signed-in user.
 
@@ -123,9 +122,8 @@ class TokenView(AgariPermissionMixin, APIView):
             "access_token": str(refresh.access_token),
             "refresh_token": str(refresh),
             "jti": str(refresh.get("jti", "")),
+            "id_token": build_id_token(user),
         }
-        if include_id_token:
-            body["id_token"] = build_id_token(user)
         return keycloak_token_payload(body)
 
     def _refresh(self, request: Request) -> Response:

@@ -55,17 +55,6 @@ def default_expiry():
     return timezone.now() + timedelta(days=DEFAULT_INVITATION_TTL_DAYS)
 
 
-class InvitationQuerySet(models.QuerySet):
-    def pending(self):
-        return self.filter(status=InvitationStatus.PENDING, expires_at__gt=timezone.now())
-
-    def expired(self):
-        return self.filter(status=InvitationStatus.PENDING, expires_at__lte=timezone.now())
-
-    def for_resource(self, resource_id):
-        return self.filter(resource_id=resource_id)
-
-
 class Invitation(UUIDModel, TimeStampedModel):
     invitation_type = models.CharField(max_length=32, choices=InvitationType.choices)
     #: SHA-256 of the token handed to the user. Never rendered anywhere.
@@ -102,8 +91,6 @@ class Invitation(UUIDModel, TimeStampedModel):
     accepted_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
 
-    objects = InvitationQuerySet.as_manager()
-
     class Meta:
         verbose_name = _("invitation")
         verbose_name_plural = _("invitations")
@@ -117,10 +104,6 @@ class Invitation(UUIDModel, TimeStampedModel):
         return f"{self.invitation_type} invite ({self.status})"
 
     # -- state ------------------------------------------------------------
-    @property
-    def is_pending(self) -> bool:
-        return self.status == InvitationStatus.PENDING and self.expires_at > timezone.now()
-
     @property
     def is_expired(self) -> bool:
         return self.status == InvitationStatus.PENDING and self.expires_at <= timezone.now()
@@ -140,9 +123,8 @@ class Invitation(UUIDModel, TimeStampedModel):
         self.save(update_fields=["status", "updated_at"])
 
     @classmethod
-    def find_by_token(cls, token: str, *, invitation_type: str | None = None):
-        """Look a live invitation up by its raw token."""
-        queryset = cls.objects.filter(token_hash=hash_token(token))
-        if invitation_type:
-            queryset = queryset.filter(invitation_type=invitation_type)
-        return queryset.first()
+    def find_by_token(cls, token: str, *, invitation_type: str):
+        """Look an invitation of ``invitation_type`` up by its raw token."""
+        return cls.objects.filter(
+            token_hash=hash_token(token), invitation_type=invitation_type
+        ).first()

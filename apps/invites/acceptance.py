@@ -61,9 +61,6 @@ def _resolve(
     silently doing the work twice — the legacy endpoints happily re-ran an
     acceptance for as long as the Keycloak attributes survived.
     """
-    if not token:
-        return None, ({"error": "A token is required"}, BAD_REQUEST)
-
     invitation = Invitation.find_by_token(token, invitation_type=invitation_type)
     if invitation is None:
         return None, ({"error": "Invitation not found"}, NOT_FOUND)
@@ -92,10 +89,15 @@ def _token_pair(user) -> dict[str, Any]:
 
 
 def _revoke_other_invites(invitation: Invitation) -> None:
-    """A consumed invite invalidates its siblings for the same resource."""
+    """A consumed invite invalidates the invitee's other links to the resource.
+
+    Only the invitee's own: other people invited to the same project or
+    organisation keep their invitations.
+    """
     siblings = Invitation.objects.filter(
         invitation_type=invitation.invitation_type,
         resource_id=invitation.resource_id,
+        user=invitation.user,
         status=InvitationStatus.PENDING,
     ).exclude(pk=invitation.pk)
     for sibling in siblings:
@@ -215,12 +217,9 @@ def accept_email_change(token: str) -> tuple[Any, int]:
     if error is not None:
         return error
 
+    # The issuer always records both the user and the new address.
     user = invitation.user
     new_email = invitation.new_email
-    if user is None or not new_email:
-        invitation.revoke()
-        return {"error": "Invitation not found"}, NOT_FOUND
-
     previous_email = user.email
     if User.all_objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
         return {"error": "A user with that email already exists."}, BAD_REQUEST

@@ -128,18 +128,25 @@ class TokenRefreshView(AgariPermissionMixin, APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        access = refresh.access_token
-        data = {
-            "access_token": str(access),
-            "refresh_token": str(refresh),
-            "expires_in": int(access.lifetime.total_seconds()),
-            "refresh_expires_in": int(refresh.lifetime.total_seconds()),
-            "token_type": "Bearer",
-        }
+        # As on the OIDC route: a disabled or deleted account cannot refresh.
         user_id = refresh.get("sub")
-        if user_id:
-            data["user_id"] = user_id
-        return Response(data)
+        if not User.objects.filter(pk=user_id, is_active=True, deleted_at__isnull=True).exists():
+            return Response(
+                {"error": "Failed to refresh token. The account is no longer active."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        access = refresh.access_token
+        return Response(
+            {
+                "access_token": str(access),
+                "refresh_token": str(refresh),
+                "expires_in": int(access.lifetime.total_seconds()),
+                "refresh_expires_in": int(refresh.lifetime.total_seconds()),
+                "token_type": "Bearer",
+                "user_id": user_id,
+            }
+        )
 
 
 class UserListCreateView(AgariPermissionMixin, APIView):
@@ -276,8 +283,10 @@ class UserDetailView(AgariPermissionMixin, APIView):
         if email_change:
             from apps.invites.services import issue_email_change
 
+            # The self-edit body takes profile fields only, so the link always
+            # points at the configured frontend (PUT /users/email takes one).
             result, http_status = issue_email_change(
-                user=target, new_email=email_change, redirect_uri=data.get("redirect_uri")
+                user=target, new_email=email_change, redirect_uri=None
             )
             if http_status != status.HTTP_200_OK:
                 return Response(result, status=http_status)

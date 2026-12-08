@@ -217,9 +217,6 @@ def issue_project_invite(
     invited_by=None,
 ) -> tuple[Any, int]:
     """``POST /projects/<project_id>/users`` — invite a user to a project."""
-    if project is None or project.deleted_at is not None:
-        return {"error": "Project not found"}, NOT_FOUND
-
     invitation, token = _new_invitation(
         invitation_type=InvitationType.PROJECT,
         user=user,
@@ -265,9 +262,6 @@ def issue_organisation_invite(
     ``role == org-owner`` is an ownership *transfer*: the message says so, and
     accepting it demotes the current owner (see :func:`accept_organisation_invite`).
     """
-    if organisation is None or organisation.deleted_at is not None:
-        return {"error": "Organisation not found"}, NOT_FOUND
-
     invitation, token = _new_invitation(
         invitation_type=InvitationType.ORGANISATION,
         user=user,
