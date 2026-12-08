@@ -249,6 +249,10 @@ is a superuser without a role.
 | Draining | `terminationGracePeriodSeconds` ≥ gunicorn `--graceful-timeout` (30 s) so in-flight uploads finish |
 | Upgrades | `helm upgrade` runs the migrate+sync_roles hook, then rolls the Deployments. Keep `migrations.backoffLimit` at 3: a failed migration blocks the release |
 | Admin JS/CSS wrong after a deploy | `python manage.py collectstatic --noinput` happens in the image; clear the CDN/ingress cache for `/static/` |
+| Submission stuck in "validating" | `manage.py recover_submissions` (the stack chart's maintenance CronJob runs it every 15 minutes): fails task rows whose worker died and re-queues the sequence check. Re-running a check only redoes isolates whose sequence is not stored yet |
+| Long sequence checks | `AGARI_SEQUENCE_TASK_BUDGET` (default 3600 s) caps one task; isolates not reached by then get a timeout error. Each FASTA file is downloaded to the worker's `/tmp` once and read once, so give the worker pod ephemeral storage for the largest upload |
+| Task table growth | `manage.py prune_db_task_results --queue-name '*' --min-age-days 30` (also in the maintenance CronJob) |
+| Orphaned bucket objects | `manage.py storage_orphans` lists objects older than a day that no row refers to. It deletes nothing |
 
 ### Importing an existing `folio-db`
 

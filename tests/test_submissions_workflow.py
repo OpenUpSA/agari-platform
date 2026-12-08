@@ -22,10 +22,7 @@ from apps.core.enums import IsolateStatus, SubmissionStatus
 from apps.submissions.models import Isolate, Submission, SubmissionFile
 from tests.conftest import add_project_member
 
-# The sequence worker runs its per-isolate extraction in a thread pool, so it
-# needs its own committed connection: pytest-django's default wrapping
-# transaction would deadlock SQLite against it.
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = pytest.mark.django_db
 
 WORKFLOW_SCHEMA = {
     "type": "object",

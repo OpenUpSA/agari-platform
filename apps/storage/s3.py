@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Iterator
+from datetime import datetime
 from functools import lru_cache
 from typing import BinaryIO
 from uuid import UUID
@@ -34,6 +36,7 @@ __all__ = [
     "ensure_bucket",
     "get_object_bytes",
     "get_object_to_file",
+    "iter_objects",
     "md5_of_file",
     "object_exists",
     "presigned_get_url",
@@ -139,6 +142,17 @@ def get_object_to_file(key: UUID | str, target: BinaryIO) -> None:
         storage_client().download_fileobj(_bucket(), name, target)
     except (BotoCoreError, ClientError) as exc:
         raise ObjectStorageError(f"Failed to download object {name}: {exc}") from exc
+
+
+def iter_objects() -> Iterator[tuple[str, datetime]]:
+    """Yield ``(key, last_modified)`` for every object in the bucket."""
+    try:
+        pages = storage_client().get_paginator("list_objects_v2").paginate(Bucket=_bucket())
+        for page in pages:
+            for item in page.get("Contents", []):
+                yield item["Key"], item["LastModified"]
+    except (BotoCoreError, ClientError) as exc:
+        raise ObjectStorageError(f"Failed to list the bucket: {exc}") from exc
 
 
 def delete_object(key: UUID | str) -> None:
