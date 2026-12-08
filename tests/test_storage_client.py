@@ -11,7 +11,14 @@ from apps.storage import s3
 
 
 @pytest.fixture(autouse=True)
-def fresh_clients():
+def fresh_clients(settings, monkeypatch):
+    # Never fall back to credentials from the environment running the suite.
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_CONFIG_FILE", "/dev/null")
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/dev/null")
+    settings.OBJECT_STORAGE_ACCESS_KEY = "test-access"
+    settings.OBJECT_STORAGE_SECRET_KEY = "test-secret"
     s3.storage_client.cache_clear()
     yield
     s3.storage_client.cache_clear()
