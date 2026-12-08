@@ -312,6 +312,7 @@ SPECTACULAR_SETTINGS = {
     "SCHEMA_PATH_PREFIX": "/",
     "COMPONENT_SPLIT_REQUEST": True,
     "SORT_OPERATIONS": False,
+    "PREPROCESSING_HOOKS": ["apps.core.schema.drop_legacy_paths"],
     "ENUM_NAME_OVERRIDES": {
         "PrivacyEnum": "apps.core.enums.Privacy.choices",
         "OrgRoleEnum": "apps.core.enums.OrgRole.choices",

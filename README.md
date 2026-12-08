@@ -77,15 +77,16 @@ All routes are served from the site root (no `/api` prefix).
 | Organisations | `GET/POST /organisations/`, `GET/PUT/DELETE /organisations/<id>`, `GET/POST /organisations/<id>/members`, `GET /organisations/<id>/members/<user_id>`, `DELETE /organisations/members`, `POST /organisations/<id>/owner` |
 | Projects | `GET/POST /projects/`, `GET/PUT/DELETE /projects/<id>`, `POST /projects/<id>/restore`, `GET/POST /projects/<id>/users`, `DELETE /projects/<id>/users/<user_id>`, `GET /projects/<id>/members/<user_id>` |
 | Pathogens & schemas | `GET/POST /pathogens/`, `GET/PUT/DELETE /pathogens/<id>`, `POST /pathogens/<id>/restore`, `GET/POST /schemas/`, `GET /schemas/<id>` |
-| Submissions | `GET/POST /projects/<id>/submissions2`, `GET/PUT/DELETE /projects/<id>/submissions2/<sid>`, `GET /projects/<id>/submissions/<sid>/isolates[/<iid>]`, `POST .../upload2`, `DELETE .../files2/<fid>`, `POST .../overwrite`, `GET/POST .../validate2`, `POST .../publish2`, `POST .../unpublish2` |
+| Submissions | `GET/POST /projects/<id>/submissions`, `GET/PUT/DELETE /projects/<id>/submissions/<sid>`, `GET /projects/<id>/submissions/<sid>/isolates[/<iid>]`, `POST .../files`, `DELETE .../files/<fid>`, `POST .../overwrite`, `GET/POST .../validate`, `POST .../publish`, `POST .../unpublish` |
 | Search & download | `POST /search/`, `POST /search/reindex`, `POST /search/reindex/<sid>`, `POST /download/isolates`, `POST /download/query` |
 | Invites | `GET/DELETE /invites/project/<pid>` and `.../<user_id>`, `GET/DELETE /invites/organisation/<oid>` and `.../<user_id>`, `POST /invites/project/<token>/accept`, `POST /invites/organisation/<token>/accept`, `POST /invites/email/<token>/confirm`, `POST /invites/login/<token>/accept` |
 | Activity & jobs | `GET /activity-log/<resource_id>`, `GET /admin/stats`, `GET /admin/jobs`, `GET/POST/DELETE /admin/jobs/<job_id>` |
 | API docs | `GET /docs/`, `GET /redoc/`, `GET /api/schema/` |
 | Admin UI | `/admin/` (Unfold) |
 
-`submissions2` and the `.../submissions/<sid>/...` spellings are both live — the
-client calls both, so they must not be unified.
+The legacy `2` spellings (`submissions2`, `upload2`, `files2`, `validate2`,
+`publish2`, `unpublish2`) still resolve to the same views for one release, so a
+browser on the previous SPA build keeps working; they are due to be removed.
 
 ## Development
 

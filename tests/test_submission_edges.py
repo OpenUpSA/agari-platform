@@ -32,20 +32,20 @@ NOWHERE = uuid.uuid4()
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("get", "submissions2"),
-        ("post", "submissions2"),
-        ("get", "submissions2/{s}"),
-        ("put", "submissions2/{s}"),
-        ("delete", "submissions2/{s}"),
+        ("get", "submissions"),
+        ("post", "submissions"),
+        ("get", "submissions/{s}"),
+        ("put", "submissions/{s}"),
+        ("delete", "submissions/{s}"),
         ("get", "submissions/{s}/isolates"),
         ("get", "submissions/{s}/isolates/{s}"),
-        ("post", "submissions/{s}/upload2"),
-        ("delete", "submissions/{s}/files2/{s}"),
+        ("post", "submissions/{s}/files"),
+        ("delete", "submissions/{s}/files/{s}"),
         ("post", "submissions/{s}/overwrite"),
-        ("post", "submissions/{s}/validate2"),
-        ("get", "submissions/{s}/validate2"),
-        ("post", "submissions/{s}/publish2"),
-        ("post", "submissions/{s}/unpublish2"),
+        ("post", "submissions/{s}/validate"),
+        ("get", "submissions/{s}/validate"),
+        ("post", "submissions/{s}/publish"),
+        ("post", "submissions/{s}/unpublish"),
     ],
 )
 def test_a_missing_project_or_submission_is_404(api, authenticate, system_admin, method, path):
@@ -90,7 +90,7 @@ def test_a_colleague_cannot_delete_or_unpublish_your_submission(
     authenticate(colleague)
 
     assert api.delete(f"{base}/{submission.pk}").status_code == 404
-    assert api.post(f"{writes}/{submission.pk}/unpublish2").status_code == 404
+    assert api.post(f"{writes}/{submission.pk}/unpublish").status_code == 404
     assert Submission.objects.filter(pk=submission.pk).exists()
 
 
@@ -109,7 +109,7 @@ def test_an_upload_the_store_refuses_is_a_500(
     authenticate(contributor)
 
     response = api.post(
-        f"{writes}/{submission.pk}/upload2", {"file": upload("a.tsv", TSV)}, format="multipart"
+        f"{writes}/{submission.pk}/files", {"file": upload("a.tsv", TSV)}, format="multipart"
     )
 
     assert response.status_code == 500
@@ -126,7 +126,7 @@ def test_deleting_files(
     monkeypatch,
 ):
     authenticate(contributor)
-    files = f"{writes}/{submission.pk}/files2"
+    files = f"{writes}/{submission.pk}/files"
     nameless = SubmissionFile.objects.create(
         submission=submission, filename="empty.tsv", file_type=FileType.TSV
     )
@@ -163,7 +163,7 @@ def test_overwrite_only_logs(api, authenticate, contributor, writes, submission)
 
 
 # ---------------------------------------------------------------------------
-# validate2 failures
+# validate failures
 # ---------------------------------------------------------------------------
 def _tsv_record(submission, object_id=None) -> SubmissionFile:
     return SubmissionFile.objects.create(
@@ -172,7 +172,7 @@ def _tsv_record(submission, object_id=None) -> SubmissionFile:
 
 
 def _validate(api, writes, submission):
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
     submission.refresh_from_db()
     return response
 

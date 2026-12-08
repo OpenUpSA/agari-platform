@@ -74,6 +74,7 @@ urlpatterns = [
     path("organisations/", include(organisations_urls.urlpatterns)),
     path("projects/", include(projects_urls.urlpatterns)),
     path("projects/", include(submissions_urls.project_urlpatterns)),
+    path("projects/", include(submissions_urls.legacy_project_urlpatterns)),
     path("download/", include(submissions_urls.download_urlpatterns)),
     path("search/", include(search_urls.urlpatterns)),
     path("invites/", include(invites_urls.urlpatterns)),

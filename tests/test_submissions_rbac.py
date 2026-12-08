@@ -55,8 +55,8 @@ def contributor(project, user_factory):
 
 @pytest.fixture
 def base(project):
-    """List/detail routes — the legacy ``submissions2`` spelling."""
-    return f"/projects/{project.pk}/submissions2"
+    """List/detail routes."""
+    return f"/projects/{project.pk}/submissions"
 
 
 @pytest.fixture
@@ -127,9 +127,9 @@ def test_a_contributor_cannot_touch_someone_elses_draft(
     authenticate(contributor)
     pk = other_submission.pk
 
-    assert api.post(f"{writes}/{pk}/publish2").status_code == 404
+    assert api.post(f"{writes}/{pk}/publish").status_code == 404
     assert api.put(f"{base}/{pk}", {"submission_name": "x"}, format="json").status_code == 404
-    assert api.post(f"{writes}/{pk}/validate2").status_code == 404
+    assert api.post(f"{writes}/{pk}/validate").status_code == 404
     assert api.delete(f"{base}/{pk}").status_code == 404
     assert Submission.objects.filter(pk=pk, submission_name="Colleague batch").exists()
 
@@ -288,7 +288,7 @@ def test_a_stranger_cannot_delete_from_a_private_project(
 
 
 # ---------------------------------------------------------------------------
-# unpublish2
+# unpublish
 # ---------------------------------------------------------------------------
 def test_a_contributor_can_unpublish_their_submission(
     api, authenticate, contributor, writes, submission, search
@@ -296,7 +296,7 @@ def test_a_contributor_can_unpublish_their_submission(
     _make_published(submission)
     authenticate(contributor)
 
-    response = api.post(f"{writes}/{submission.pk}/unpublish2")
+    response = api.post(f"{writes}/{submission.pk}/unpublish")
 
     assert response.status_code == 200
     assert "2 isolates reverted" in response.data["message"]
@@ -313,7 +313,7 @@ def test_a_project_admin_can_unpublish_any_submission(
     _make_published(other_submission)
     authenticate(project_admin)
 
-    response = api.post(f"{writes}/{other_submission.pk}/unpublish2")
+    response = api.post(f"{writes}/{other_submission.pk}/unpublish")
 
     assert response.status_code == 200
     assert "2 isolates reverted" in response.data["message"]
@@ -323,7 +323,7 @@ def test_a_viewer_cannot_unpublish(api, authenticate, viewer, writes, submission
     _make_published(submission)
     authenticate(viewer)
 
-    response = api.post(f"{writes}/{submission.pk}/unpublish2")
+    response = api.post(f"{writes}/{submission.pk}/unpublish")
 
     assert response.status_code == 403
     assert response.data["error"] == "Permission denied"
@@ -334,7 +334,7 @@ def test_a_stranger_cannot_unpublish(api, authenticate, plain_user, writes, subm
     _make_published(submission)
     authenticate(plain_user)
 
-    response = api.post(f"{writes}/{submission.pk}/unpublish2")
+    response = api.post(f"{writes}/{submission.pk}/unpublish")
 
     assert response.status_code == 403
     assert Isolate.objects.filter(submission=submission, status=IsolateStatus.PUBLISHED).exists()
@@ -347,7 +347,7 @@ def test_a_contributor_cannot_unpublish_a_colleagues_submission(
     _make_published(other_submission)
     authenticate(contributor)
 
-    response = api.post(f"{writes}/{other_submission.pk}/unpublish2")
+    response = api.post(f"{writes}/{other_submission.pk}/unpublish")
 
     # 404 rather than 403: never confirm a colleague's submission exists.
     assert response.status_code == 404
