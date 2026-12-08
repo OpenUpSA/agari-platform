@@ -22,15 +22,9 @@ DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DATE_FORMAT = "%Y-%m-%d"
 
 
-def format_temporal(value: date | datetime) -> str:
-    # datetime is a subclass of date, so it must be tested first.
-    if isinstance(value, datetime):
-        return value.strftime(DATETIME_FORMAT)
-    return value.strftime(DATE_FORMAT)
-
-
 class AgariJSONEncoder(json.JSONEncoder):
     def default(self, obj: Any) -> Any:
+        # datetime is a subclass of date, so it must be tested first.
         if isinstance(obj, datetime):
             return obj.strftime(DATETIME_FORMAT)
         if isinstance(obj, date):

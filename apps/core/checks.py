@@ -101,15 +101,13 @@ def check_scope_derivation(app_configs, **kwargs):
 
 def _iter_api_views(urlpatterns, prefix=""):
     """Yield ``(route, view_class)`` for every DRF ``APIView`` in the URL conf."""
-    from django.urls import URLPattern, URLResolver
+    from django.urls import URLResolver
     from rest_framework.views import APIView
 
     for pattern in urlpatterns:
         route = prefix + str(pattern.pattern)
         if isinstance(pattern, URLResolver):
             yield from _iter_api_views(pattern.url_patterns, prefix=route)
-            continue
-        if not isinstance(pattern, URLPattern):
             continue
         callback = pattern.callback
         view_class = getattr(callback, "view_class", None)
@@ -144,8 +142,6 @@ def check_view_access_declarations(app_configs, **kwargs):
         if getattr(view_class, "public", False) or getattr(
             view_class, "authentication_required", False
         ):
-            continue
-        if getattr(view_class, "permission_classes_override", False):
             continue
 
         declared = getattr(view_class, "agari_permissions", None)

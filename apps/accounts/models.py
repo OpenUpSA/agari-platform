@@ -25,20 +25,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 class UserQuerySet(models.QuerySet["User"]):
-    def alive(self) -> UserQuerySet:
-        return self.filter(deleted_at__isnull=True)
-
-    def dead(self) -> UserQuerySet:
-        return self.filter(deleted_at__isnull=False)
-
     def delete(self):
+        """Soft delete, like :meth:`User.delete` (the admin's bulk delete)."""
         return self.update(deleted_at=timezone.now(), is_active=False), {}
-
-    def hard_delete(self):
-        return super().delete()
-
-    def restore(self) -> int:
-        return self.update(deleted_at=None)
 
 
 class UserManager(BaseUserManager.from_queryset(UserQuerySet)):  # type: ignore[misc]
@@ -144,24 +133,6 @@ class User(UUIDModel, AbstractBaseUser, PermissionsMixin):
     def __str__(self) -> str:
         return self.email
 
-    # -- legacy aliases -----------------------------------------------------
-
-    @property
-    def first_name(self) -> str:
-        return self.name
-
-    @first_name.setter
-    def first_name(self, value: str) -> None:
-        self.name = value
-
-    @property
-    def last_name(self) -> str:
-        return self.surname
-
-    @last_name.setter
-    def last_name(self, value: str) -> None:
-        self.surname = value
-
     @property
     def full_name(self) -> str:
         return " ".join(part for part in (self.name, self.surname) if part).strip()
@@ -206,11 +177,6 @@ class User(UUIDModel, AbstractBaseUser, PermissionsMixin):
 
     def hard_delete(self, using: str | None = None, keep_parents: bool = False):
         return super().delete(using=using, keep_parents=keep_parents)
-
-    def restore(self) -> None:
-        self.deleted_at = None
-        self.is_active = True
-        self.save(update_fields=["deleted_at", "is_active"])
 
     def record_seen(self) -> None:
         User.all_objects.filter(pk=self.pk).update(last_seen_at=timezone.now())

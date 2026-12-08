@@ -37,7 +37,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["TsvParseError", "clean_row", "tsv_to_json"]
+__all__ = ["TsvParseError", "read_rows", "tsv_to_json"]
 
 
 class TsvParseError(ValueError):
@@ -51,12 +51,11 @@ def _is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _process_array_field(value: Any, split_regex: str | None = None) -> list[str]:
-    if _is_blank(value) or not isinstance(value, str):
+# Cells come from the csv reader, so every value below is a ``str``.
+def _process_array_field(value: str, split_regex: str | None = None) -> list[str]:
+    if _is_blank(value):
         return []
     value = value.strip()
-    if not value:
-        return []
     try:
         parts = re.split(split_regex, value) if split_regex else value.split(",")
     except re.error:
@@ -64,19 +63,17 @@ def _process_array_field(value: Any, split_regex: str | None = None) -> list[str
     return [part.strip() for part in parts if part.strip()]
 
 
-def _convert_to_number(value: Any) -> Any:
-    if _is_blank(value) or not isinstance(value, str):
+def _convert_to_number(value: str) -> Any:
+    if _is_blank(value):
         return None
     value = value.strip()
-    if not value:
-        return None
     try:
         return float(value) if "." in value else int(value)
     except ValueError:
         return value
 
 
-def _process_oneof_field(value: Any, field_schema: dict) -> Any:
+def _process_oneof_field(value: str, field_schema: dict) -> Any:
     options = field_schema.get("oneOf", [])
     if _is_blank(value):
         for option in options:
@@ -84,8 +81,7 @@ def _process_oneof_field(value: Any, field_schema: dict) -> Any:
                 return None
         return ""
 
-    if isinstance(value, str):
-        value = value.strip()
+    value = value.strip()
 
     for option in options:
         if option.get("maxLength") == 0:
@@ -95,8 +91,8 @@ def _process_oneof_field(value: Any, field_schema: dict) -> Any:
 
         if option_type == "number":
             try:
-                return float(value) if "." in str(value) else int(value)
-            except (ValueError, TypeError):
+                return float(value) if "." in value else int(value)
+            except ValueError:
                 continue
 
         if option_type == "array":
@@ -109,10 +105,10 @@ def _process_oneof_field(value: Any, field_schema: dict) -> Any:
         if "enum" in option and value in option["enum"]:
             return value
 
-    return str(value) if value is not None else ""
+    return value
 
 
-def _coerce(value: Any, field_schema: dict) -> Any:
+def _coerce(value: str, field_schema: dict) -> Any:
     if "oneOf" in field_schema:
         return _process_oneof_field(value, field_schema)
 
@@ -131,11 +127,6 @@ def _coerce(value: Any, field_schema: dict) -> Any:
     return None if _is_blank(value) else value
 
 
-def clean_row(row: dict[str, Any]) -> dict[str, Any]:
-    """Blank cells become ``None``, as ``df.where(notnull)`` did."""
-    return {key: _passthrough(value) for key, value in row.items()}
-
-
 def _passthrough(value: Any) -> Any:
     """Raw string for a column the schema does not declare, blank → ``None``."""
     return None if _is_blank(value) else value
@@ -152,9 +143,6 @@ def read_rows(tsv_content: str) -> list[dict[str, str]]:
         raw_rows = list(reader)
     except csv.Error as exc:
         raise TsvParseError(f"Failed to parse TSV: {exc}") from exc
-
-    if not raw_rows:
-        raise TsvParseError("Failed to parse TSV: file is empty")
 
     headers = [header.strip() for header in raw_rows[0]]
     if not any(headers):

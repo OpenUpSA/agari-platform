@@ -442,7 +442,7 @@ def test_a_stuck_submission_without_a_task_is_requeued_split_by_default(submissi
 
 def test_a_stuck_submission_with_nothing_left_to_check_is_settled(submission, backend):
     isolate = make_isolate(submission, 1)
-    isolate.mark_error({"row": 1, "seq_error": "boom"}, sequence=True)
+    isolate.mark_sequence_error({"row": 1, "seq_error": "boom"})
     age(submission, 30)
 
     report = recovery.recover()
@@ -481,7 +481,7 @@ def test_a_dry_run_reports_lost_rows_and_settles_nothing(submission, backend, se
     row = queue(backend, submission, [isolate])
     row.claim("dead-worker")
     DBTaskResult.objects.filter(pk=row.pk).update(started_at=timezone.now() - timedelta(hours=1))
-    isolate.mark_error({"row": 1, "seq_error": "boom"}, sequence=True)
+    isolate.mark_sequence_error({"row": 1, "seq_error": "boom"})
     age(submission, 30)
 
     report = recovery.recover(dry_run=True)

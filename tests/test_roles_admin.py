@@ -270,3 +270,23 @@ def test_holder_counts_count_membership_rows(roles_synced, organisation, project
 
     assert counts["agari-org-owner"] == 1
     assert counts["attr-project-admin"] == 1
+
+
+def test_custom_roles_can_be_deleted_in_bulk(client, system_admin, roles_synced):
+    custom_role("first-role")
+    custom_role("second-role")
+    ids = list(
+        RoleDefinition.objects.filter(key__in=["first-role", "second-role"]).values_list(
+            "pk", flat=True
+        )
+    )
+    client.force_login(system_admin)
+
+    response = client.post(
+        reverse("admin:core_roledefinition_changelist"),
+        {"action": "delete_selected", "_selected_action": ids, "post": "yes"},
+    )
+
+    assert response.status_code == 302
+    assert not RoleDefinition.objects.filter(pk__in=ids).exists()
+    assert not Group.objects.filter(name__in=["first-role", "second-role"]).exists()

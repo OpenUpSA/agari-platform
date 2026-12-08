@@ -58,28 +58,17 @@ class SearchBackend(Protocol):
 
     def ensure_index(self) -> bool: ...
 
-    def reindex(self, documents: Sequence[dict[str, Any]], *, recreate: bool) -> bool: ...
-
     def require_available(self) -> None: ...
 
 
-def _iso(value):
-    """Serialise dates/UUIDs/Decimals the way the API does."""
-    from apps.core.renderers import AgariJSONEncoder
-
-    return AgariJSONEncoder().default(value)
-
-
-def isolate_document(isolate, project=None, pathogen=None) -> dict[str, Any]:
+def isolate_document(isolate) -> dict[str, Any]:
     """Build the search document for one isolate.
 
-    Accepts an ``Isolate`` instance; the project and pathogen annotations are
-    read through ``isolate.submission.project`` when not supplied, so callers can
-    pass pre-fetched objects to avoid a query per row.
+    The project and pathogen are read through ``isolate.submission.project``;
+    callers ``select_related`` them to avoid a query per row.
     """
-    submission = isolate.submission
-    project = project or submission.project
-    pathogen = pathogen if pathogen is not None else project.pathogen
+    project = isolate.submission.project
+    pathogen = project.pathogen
 
     document: dict[str, Any] = {
         "id": str(isolate.pk),
@@ -93,23 +82,14 @@ def isolate_document(isolate, project=None, pathogen=None) -> dict[str, Any]:
         "created_at": isolate.created_at,
         "updated_at": isolate.updated_at,
         "deleted_at": isolate.deleted_at,
-        "project_id": str(project.pk) if project else None,
-        "project_name": project.name if project else None,
-        "visibility": project.privacy if project else None,
+        "project_id": str(project.pk),
+        "project_name": project.name,
+        "visibility": project.privacy,
         "pathogen_id": str(pathogen.pk) if pathogen else None,
         "pathogen_name": pathogen.name if pathogen else None,
     }
 
-    isolate_data = isolate.isolate_data or {}
-    if isinstance(isolate_data, str):  # legacy rows stored JSON text
-        import json
-
-        try:
-            isolate_data = json.loads(isolate_data)
-        except ValueError:
-            logger.warning("Isolate %s has unparsable isolate_data", isolate.pk)
-            isolate_data = {}
-    for key, value in (isolate_data or {}).items():
+    for key, value in (isolate.isolate_data or {}).items():
         document.setdefault(key, value)
 
     return {key: value for key, value in document.items() if key is not None}
@@ -154,15 +134,6 @@ class ElasticsearchBackend:
     def available(self) -> bool:
         return bool(settings.ELASTICSEARCH_URL) and self.client is not None
 
-    def ping(self) -> bool:
-        if not settings.ELASTICSEARCH_URL:
-            return False
-        try:
-            return bool(self.client.ping())
-        except Exception as exc:  # pragma: no cover - network dependent
-            logger.warning("Elasticsearch ping failed: %s", exc)
-            return False
-
     def _require(self):
         if not self.available:
             raise SearchUnavailable("ELASTICSEARCH_URL is not configured")
@@ -178,10 +149,20 @@ class ElasticsearchBackend:
         self._require()
 
     @staticmethod
-    def _ok(response) -> bool:
+    def _body(response) -> dict[str, Any]:
+        """The JSON body of a client response.
+
+        The client returns an ``ObjectApiResponse``, which is not a ``dict``:
+        checking ``isinstance(response, dict)`` silently skipped every bulk
+        error check.
+        """
+        return getattr(response, "body", response)
+
+    def _ok(self, response) -> bool:
         """A bulk response reports per-item errors in the body, not by status."""
-        if isinstance(response, dict) and response.get("errors"):
-            logger.error("Bulk indexing reported errors: %s", response.get("items", [])[:3])
+        body = self._body(response)
+        if body.get("errors"):
+            logger.error("Bulk indexing reported errors: %s", body.get("items", [])[:3])
             return False
         return True
 
@@ -193,13 +174,7 @@ class ElasticsearchBackend:
         client = self._require()
         operations: list[dict[str, Any]] = []
         for document in documents:
-            doc_id = document.get("id")
-            action = (
-                {"index": {"_index": self.index, "_id": doc_id}}
-                if doc_id
-                else {"index": {"_index": self.index}}
-            )
-            operations.append(action)
+            operations.append({"index": {"_index": self.index, "_id": document["id"]}})
             operations.append(document)
         try:
             response = client.bulk(operations=operations, refresh=True)
@@ -232,10 +207,11 @@ class ElasticsearchBackend:
             return False
         # Deleting a document that is already gone is reported as an item
         # error (404), which is the outcome we wanted.
-        if isinstance(response, dict) and response.get("errors"):
+        body = self._body(response)
+        if body.get("errors"):
             failed = [
                 item
-                for item in response.get("items", [])
+                for item in body.get("items", [])
                 if item.get("delete", {}).get("status") not in (200, 404)
             ]
             if failed:
@@ -329,23 +305,6 @@ class ElasticsearchBackend:
             logger.warning("Could not ensure index %s exists: %s", self.index, exc)
             return False
         return True
-
-    def reindex(self, documents: Sequence[dict[str, Any]], *, recreate: bool = False) -> bool:
-        """Rebuild the index from the database.
-
-        ``recreate=True`` deletes and recreates the index first: the legacy
-        reindex script did the same, and the index has no mapping to preserve
-        (documents are dynamic).
-        """
-        client = self._require()
-        if recreate:
-            try:
-                client.indices.delete(index=self.index, ignore_unavailable=True)
-                client.indices.create(index=self.index)
-            except Exception as exc:
-                logger.error("Recreating index %s failed: %s", self.index, exc)
-                return False
-        return self.index_isolates(documents)
 
 
 def get_backend() -> SearchBackend:

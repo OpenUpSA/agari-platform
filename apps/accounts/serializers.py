@@ -27,9 +27,7 @@ SELF_EDITABLE_FIELDS: frozenset[str] = frozenset(
 
 
 def whoami_payload(user: Any) -> dict[str, Any]:
-    """The legacy ``/info/whoami`` body."""
-    if not getattr(user, "is_authenticated", False):
-        return {"is_authenticated": False}
+    """The legacy ``/info/whoami`` body (both callers require a signed-in user)."""
     return {
         "user_id": str(user.pk),
         "username": user.username,
@@ -108,11 +106,8 @@ class SelfProfileUpdateSerializer(serializers.ModelSerializer):
         model = User
         fields = tuple(SELF_EDITABLE_FIELDS)
 
-    def validate_email(self, value: str) -> str:
-        value = value.lower()
-        if User.all_objects.exclude(pk=self.instance.pk).filter(email=value).exists():
-            raise serializers.ValidationError("A user with that email already exists.")
-        return value
+    # ``email`` never reaches this serializer: the view turns a changed address
+    # into a confirmation link first (``_split_self_email_change``).
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         unknown = set(self.initial_data) - SELF_EDITABLE_FIELDS

@@ -64,9 +64,8 @@ class _InlineLogoEmail(EmailMultiAlternatives):
 
     def message(self, *, policy=email.policy.default):
         msg = super().message(policy=policy)
+        # Only a message carrying the logo is ``multipart/mixed``.
         if msg.get_content_type() != "multipart/mixed":
-            return msg
-        if not any(p.get_content_maintype() == "image" for p in msg.walk()):
             return msg
 
         content_type = str(msg.get("Content-Type"))
@@ -77,14 +76,8 @@ class _InlineLogoEmail(EmailMultiAlternatives):
         for part in msg.walk():
             if part.get_content_maintype() != "image":
                 continue
-            if part.get("Content-ID") is None:
-                part["Content-ID"] = f"<{LOGO_CID}>"
-            filename = part.get_filename() or f"{LOGO_CID}.png"
-            disposition = f'inline; filename="{filename}"'
-            if part.get("Content-Disposition") is None:
-                part["Content-Disposition"] = disposition
-            else:
-                part.replace_header("Content-Disposition", disposition)
+            part["Content-ID"] = f"<{LOGO_CID}>"
+            part.replace_header("Content-Disposition", f'inline; filename="{LOGO_CID}.png"')
         return msg
 
 

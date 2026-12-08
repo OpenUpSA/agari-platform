@@ -407,7 +407,6 @@ def search(monkeypatch, settings) -> FakeSearchClient:
     for target in (
         "apps.search.backend.get_backend",
         "apps.search.views.get_backend",
-        "apps.search.tasks.get_backend",
         "apps.search.sync.get_backend",
         "apps.search.reconcile.get_backend",
         "apps.submissions.views.get_backend",

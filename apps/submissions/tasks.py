@@ -95,7 +95,7 @@ def validate_sequences(
         if message is None:
             updated.append(str(isolate.pk))
         else:
-            isolate.mark_error({"row": isolate.tsv_row, "seq_error": message}, sequence=True)
+            isolate.mark_sequence_error({"row": isolate.tsv_row, "seq_error": message})
             failures.append({"isolate_id": str(isolate.pk), "seq_error": message})
 
     if pending:

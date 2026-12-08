@@ -57,23 +57,16 @@ def dashboard_callback(request, context: dict[str, Any]) -> dict[str, Any]:
 
     from .permissions import PERMISSIONS
 
-    counts: dict[str, int | None] = {}
+    def count(label: str) -> int:
+        # The base manager counts soft-deleted rows too, like ``all_objects``.
+        return django_apps.get_model(label)._base_manager.count()
 
-    def count(app_label: str, model_name: str) -> int | None:
-        try:
-            model = django_apps.get_model(app_label, model_name)
-        except LookupError:
-            return None
-        try:
-            return model.all_objects.count()
-        except AttributeError:
-            return model.objects.count()
-
-    counts["organisations"] = count("organisations", "Organisation")
-    counts["projects"] = count("projects", "Project")
-    counts["users"] = count("accounts", "User")
-    counts["submissions"] = count("submissions", "Submission")
-    counts["pathogens"] = count("pathogens", "Pathogen")
+    counts = {
+        "organisations": count("organisations.Organisation"),
+        "projects": count("projects.Project"),
+        "users": count("accounts.User"),
+        "submissions": count("submissions.Submission"),
+    }
 
     context.update(
         {

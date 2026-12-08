@@ -16,15 +16,13 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from django.utils import timezone
-
 from apps.core.renderers import AgariJSONEncoder
 
 from .models import ActivityLog
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["log_event", "compact_isolate_error"]
+__all__ = ["log_event"]
 
 
 def log_event(
@@ -33,7 +31,6 @@ def log_event(
     payload: dict[str, Any] | None = None,
     *,
     user=None,
-    **extra: Any,
 ) -> ActivityLog | None:
     """Append one row to the activity log.
 
@@ -42,8 +39,6 @@ def log_event(
     entry, exactly like the legacy ``user_info`` did.
     """
     entry: dict[str, Any] = dict(payload or {})
-    if extra:
-        entry.update(extra)
 
     if user is not None and getattr(user, "is_authenticated", False):
         entry["action_email"] = user.email
@@ -53,19 +48,8 @@ def log_event(
         return ActivityLog.objects.create(
             log_type=log_type,
             resource_id=resource_id,
-            log_entry=json.dumps(entry, cls=AgariJSONEncoder) if entry else "{}",
+            log_entry=json.dumps(entry, cls=AgariJSONEncoder),
         )
     except Exception:  # pragma: no cover - never break the caller
         logger.exception("Failed to write activity log entry %s", log_type)
         return None
-
-
-def compact_isolate_error(isolate) -> dict[str, Any]:
-    """The shape the frontend shows for a failed isolate."""
-    return {
-        "isolate_id": isolate.isolate_id,
-        "row": isolate.tsv_row,
-        "error": isolate.error,
-        "seq_error": isolate.seq_error,
-        "recorded_at": timezone.now(),
-    }
