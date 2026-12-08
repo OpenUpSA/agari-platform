@@ -39,7 +39,7 @@ from django.tasks import task
 from apps.core.enums import IsolateStatus, SubmissionStatus
 
 from .models import Isolate, Submission
-from .services import index_isolates, stage_sequences
+from .services import stage_sequences, sync_search
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ def validate_sequences(
             failures.append({"isolate_id": str(isolate.pk), "seq_error": message})
 
     if pending:
-        index_isolates(Isolate.objects.filter(pk__in=[isolate.pk for isolate in pending]))
+        sync_search(submission_id)
 
     final_status = settle_submission(submission_id)
     logger.info(

@@ -271,7 +271,6 @@ class ProjectDetailView(AgariPermissionMixin, APIView):
         project.save()
 
         if "privacy" in updates:
-            _sync_project_privacy(project)
             if updates["privacy"] != previous_privacy:
                 log_event(
                     ActivityType.PROJECT_PRIVACY,
@@ -549,22 +548,3 @@ def _first_membership_organisation(user):
         .first()
     )
     return membership.organisation if membership else None
-
-
-def _sync_project_privacy(project: Project) -> None:
-    """Refresh the search index after a privacy change.
-
-    The legacy handler called ``update_project_visibility_in_elastic`` inline.
-    Indexing must never break the write path, so failures are logged and
-    swallowed.
-    """
-    try:
-        from apps.search.tasks import update_project_visibility_now
-
-        update_project_visibility_now(str(project.pk), str(project.privacy))
-    except Exception:  # pragma: no cover - search is best-effort
-        import logging
-
-        logging.getLogger(__name__).exception(
-            "Failed to sync project %s visibility to the search index", project.pk
-        )
