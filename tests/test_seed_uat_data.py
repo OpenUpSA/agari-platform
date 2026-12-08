@@ -333,3 +333,20 @@ def test_delete_unseeds_then_reseed_restores(schemas_dir):
     assert User.objects.filter(email__startswith="te-").count() == seeded_users
     assert Submission.objects.count() == seeded_subs
     assert Project.objects.count() == len(UAT_PROJECTS)
+
+
+def test_the_seed_indexes_every_project_when_search_is_configured(schemas_dir, search):
+    output = run("--schemas-dir", str(schemas_dir))
+
+    assert f"search: synced {len(UAT_PROJECTS)} projects" in output
+    indexed = set(search.documents)
+    assert indexed, "the seed must push its isolates into the index"
+    assert indexed <= {str(pk) for pk in Isolate.objects.values_list("pk", flat=True)}
+
+
+def test_the_seed_reports_a_project_the_index_refused(schemas_dir, search, monkeypatch):
+    monkeypatch.setattr("apps.core.management.commands.seed_uat_data.sync", lambda kind, key: False)
+
+    output = run("--schemas-dir", str(schemas_dir))
+
+    assert "search: sync failed for" in output

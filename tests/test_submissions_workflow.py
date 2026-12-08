@@ -650,9 +650,10 @@ def test_validation_status_surfaces_stored_errors_as_json(
 
 
 def test_revalidating_replaces_the_previous_isolates(
-    api, writes, authenticate, contributor, submission, object_store, search
+    api, writes, authenticate, contributor, submission, object_store, search, settings
 ):
     """Legacy ``DELETE isolates + re-insert``: a second run rebuilds the rows."""
+    settings.ALLOW_DUPLICATE_ISOLATE_IDS = False
     authenticate(contributor)
     files = f"{writes}/{submission.pk}/upload2"
     api.post(files, {"file": upload("isolates.tsv", TSV)}, format="multipart")
@@ -666,10 +667,12 @@ def test_revalidating_replaces_the_previous_isolates(
     second = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
     assert second.status_code == 200, second.data
     assert second.data["total_isolates"] == 2
+    # The first run's IDs are not duplicates of themselves.
+    assert second.data["schema_errors"] == 0, second.data
 
-    # The default manager hides the soft-deleted first run.
-    alive = Isolate.objects.filter(submission=submission, deleted_at__isnull=True)
-    second_pks = set(alive.values_list("pk", flat=True))
+    # The first run is gone, not soft-deleted: nothing filters soft-deleted
+    # isolates out of the status and publish queries.
+    second_pks = set(Isolate.objects.filter(submission=submission).values_list("pk", flat=True))
     assert len(second_pks) == 2
     assert second_pks.isdisjoint(first_pks), "old isolate rows must be dropped, not kept"
 

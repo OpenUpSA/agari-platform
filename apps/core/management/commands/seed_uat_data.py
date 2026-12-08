@@ -50,7 +50,7 @@ from apps.organisations.models import Organisation
 from apps.organisations.services import add_org_member
 from apps.pathogens.system_seed import PACKAGED_SCHEMAS_DIR, PATHOGENS, load_pathogens
 from apps.projects.models import Project, ProjectMembership
-from apps.search.tasks import index_isolates_now
+from apps.search.sync import PROJECT, sync
 from apps.storage import s3
 from apps.submissions.models import Isolate, Submission, SubmissionFile
 
@@ -436,7 +436,7 @@ class Command(BaseCommand):
             projects = self._seed_projects(pathogens, orgs, users)
             isolate_ids = self._seed_submissions(projects, users)
 
-        self._index_search(isolate_ids)
+        self._index_search(list(projects.values()))
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -838,7 +838,7 @@ class Command(BaseCommand):
             )
         )
 
-    def _index_search(self, isolate_ids: list[Any]) -> None:
+    def _index_search(self, projects: list[Project]) -> None:
         """Push fixtures into Elasticsearch — only when it's configured.
 
         Test settings leave ``ELASTICSEARCH_URL`` empty (the suite asserts
@@ -849,8 +849,11 @@ class Command(BaseCommand):
         if not settings.ELASTICSEARCH_URL:
             self.stdout.write("  (ELASTICSEARCH_URL empty — skipped search indexing)")
             return
-        indexed = index_isolates_now(isolate_ids)
-        self.stdout.write(f"  search: indexed {indexed} isolates")
+        failed = [project.name for project in projects if not sync(PROJECT, project.pk)]
+        if failed:
+            self.stdout.write(self.style.WARNING(f"  search: sync failed for {', '.join(failed)}"))
+        else:
+            self.stdout.write(f"  search: synced {len(projects)} projects")
 
 
 def _fasta_bytes(isolate_id: str) -> bytes:

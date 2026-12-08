@@ -76,10 +76,10 @@ def test_upload_validate_work_publish_and_open_up(
     live_storage,
     live_search,
     committed,
-    contributor,  # noqa: F811
-    submission,  # noqa: F811
-    writes,  # noqa: F811
-    project,  # noqa: F811
+    contributor,
+    submission,
+    writes,
+    project,
     plain_user,
     system_admin,
 ):

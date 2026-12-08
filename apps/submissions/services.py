@@ -17,7 +17,6 @@ from collections.abc import Sequence
 from typing import Any
 
 from django.conf import settings
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -48,12 +47,10 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "SequenceTimeout",
-    "can_manage_submission",
     "delete_file",
     "file_summary",
     "get_project",
     "get_submission",
-    "is_project_member",
     "list_submissions",
     "publish_isolates",
     "purge_submission",
@@ -81,46 +78,16 @@ UPLOADABLE_STATUSES = {
 # Lookups and authorisation
 # ---------------------------------------------------------------------------
 def get_project(project_id: Any) -> Project | None:
-    """Resolve a project id, tolerating the legacy non-UUID strings."""
-    try:
-        return Project.objects.select_related("pathogen__schema").filter(pk=project_id).first()
-    except (DjangoValidationError, ValueError, TypeError):
-        return None
+    """The project, or ``None``. The URL converter guarantees a UUID."""
+    return Project.objects.select_related("pathogen__schema").filter(pk=project_id).first()
 
 
 def get_submission(project: Project, submission_id: Any) -> Submission | None:
-    try:
-        return (
-            Submission.objects.filter(pk=submission_id, project=project)
-            .select_related("project__pathogen__schema")
-            .first()
-        )
-    except (DjangoValidationError, ValueError, TypeError):
-        return None
-
-
-def is_project_member(project: Project, user: Any) -> bool:
-    """Whether ``user`` holds an explicit role on ``project``."""
-    if not getattr(user, "is_authenticated", False):
-        return False
-    if getattr(user, "is_system_admin", False):
-        return True
-    return ProjectMembership.objects.filter(
-        project=project, user=user, deleted_at__isnull=True
-    ).exists()
-
-
-def is_org_manager(organisation, user: Any) -> bool:
-    if not getattr(user, "is_authenticated", False) or organisation is None:
-        return False
-    if getattr(user, "is_system_admin", False):
-        return True
-    return OrganisationMembership.objects.filter(
-        organisation=organisation,
-        user=user,
-        role__in=[OrgRole.OWNER, OrgRole.ADMIN],
-        deleted_at__isnull=True,
-    ).exists()
+    return (
+        Submission.objects.filter(pk=submission_id, project=project)
+        .select_related("project__pathogen__schema")
+        .first()
+    )
 
 
 def sees_all_drafts(project: Project, user: Any) -> bool:
@@ -139,7 +106,12 @@ def sees_all_drafts(project: Project, user: Any) -> bool:
         project=project, user=user, role=ProjectRole.ADMIN, deleted_at__isnull=True
     ).exists():
         return True
-    return is_org_manager(project.organisation, user)
+    return OrganisationMembership.objects.filter(
+        organisation_id=project.organisation_id,
+        user=user,
+        role__in=[OrgRole.OWNER, OrgRole.ADMIN],
+        deleted_at__isnull=True,
+    ).exists()
 
 
 def may_upload(project: Project, user: Any) -> bool:
@@ -184,20 +156,13 @@ def visible_isolates(submission: Submission, user: Any):
     """The isolates of ``submission`` that ``user`` may read.
 
     The submission's owner and the people who see all drafts see every
-    isolate; everybody else sees published isolates of published submissions
-    only.
+    isolate; everybody else sees published isolates only, which an unpublished
+    submission does not have (unpublishing reverts them).
     """
     queryset = Isolate.objects.filter(submission_id=submission.pk)
     if can_edit_submission(submission, user):
         return queryset
-    if submission.status != SubmissionStatus.PUBLISHED:
-        return queryset.none()
     return queryset.filter(status=IsolateStatus.PUBLISHED)
-
-
-def can_manage_submission(submission: Submission, user: Any) -> bool:
-    """Who may destroy or unpublish a submission: see :func:`can_edit_submission`."""
-    return can_edit_submission(submission, user)
 
 
 # ---------------------------------------------------------------------------
@@ -319,24 +284,11 @@ def delete_file(file: SubmissionFile) -> None:
     file.delete()
 
 
-def delete_storage_object(object_id: Any) -> None:
-    """Public alias used by the views for isolate payloads."""
-    _delete_object(object_id)
-
-
 # ---------------------------------------------------------------------------
 # Sequence extraction (the old splitting worker)
 # ---------------------------------------------------------------------------
 def _load_isolate_data(isolate: Isolate) -> dict:
-    data = isolate.isolate_data or {}
-    if isinstance(data, str):
-        import json
-
-        try:
-            data = json.loads(data)
-        except ValueError:
-            data = {}
-    return data or {}
+    return isolate.isolate_data or {}
 
 
 def _fasta_file_record(submission: Submission, filename: str) -> SubmissionFile | None:
@@ -537,7 +489,10 @@ def replace_isolates(
     for copy in copies:
         _delete_object(copy.object_id)
     copies.delete()
-    Isolate.objects.filter(submission_id=submission_id).delete()
+    # A hard delete: nothing reads soft-deleted isolates back, and the queries
+    # that count, settle and publish a submission's isolates do not filter
+    # them out, so kept rows would leak into the next run's status.
+    Isolate.objects.filter(submission_id=submission_id).hard_delete()
 
     rows_by_id: dict[str, list[int]] = {}
     for index, row in enumerate(rows):
@@ -737,7 +692,7 @@ def purge_submission(submission: Submission) -> None:
     )
 
     with transaction.atomic():
-        Isolate.objects.filter(submission_id=submission_id).delete()
+        Isolate.objects.filter(submission_id=submission_id).hard_delete()
         SubmissionFile.objects.filter(submission_id=submission_id).delete()
         Submission.objects.filter(pk=submission_id).delete()
     sync_search(submission_id)

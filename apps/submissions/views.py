@@ -136,21 +136,14 @@ class ProjectSubmissionListView(ProjectScopedView):
         if project is None:
             return Response({"error": "Project not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        try:
-            submissions = services.list_submissions(project, request.user)
-            return Response(
-                {
-                    "project_id": str(project.pk),
-                    "submissions": SubmissionSerializer(submissions, many=True).data,
-                    "total": len(submissions),
-                }
-            )
-        except Exception as exc:  # noqa: BLE001 - legacy 500 contract
-            logger.exception("Error listing submissions for project %s", project_id)
-            return Response(
-                {"error": f"Failed to list submissions: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        submissions = services.list_submissions(project, request.user)
+        return Response(
+            {
+                "project_id": str(project.pk),
+                "submissions": SubmissionSerializer(submissions, many=True).data,
+                "total": len(submissions),
+            }
+        )
 
     def post(self, request: Request, project_id: str) -> Response:
         project = self.get_project()
@@ -165,36 +158,26 @@ class ProjectSubmissionListView(ProjectScopedView):
             return Response(
                 {"error": "submission_name is required"}, status=status.HTTP_400_BAD_REQUEST
             )
-        if not getattr(request.user, "pk", None):
-            return Response({"error": "user_id is required"}, status=status.HTTP_400_BAD_REQUEST)
-
-        try:
-            submission = Submission.objects.create(
-                project=project,
-                submission_name=submission_name,
-                user=request.user,
-            )
-            log_event(
-                ActivityType.SUBMISSION_CREATED,
-                submission.pk,
-                # The legacy payload used the misspelled key `sumbission`; the
-                # frontend reads it, so it stays.
-                {"sumbission": services.submission_detail(submission)["submission"]},
-                user=request.user,
-            )
-            return Response(
-                {
-                    "message": "Submission created successfully",
-                    "submission": SubmissionSerializer(submission).data,
-                },
-                status=status.HTTP_201_CREATED,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error creating submission in project %s", project_id)
-            return Response(
-                {"error": f"Failed to create submission: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        submission = Submission.objects.create(
+            project=project,
+            submission_name=submission_name,
+            user=request.user,
+        )
+        log_event(
+            ActivityType.SUBMISSION_CREATED,
+            submission.pk,
+            # The legacy payload used the misspelled key `sumbission`; the
+            # frontend reads it, so it stays.
+            {"sumbission": services.submission_detail(submission)["submission"]},
+            user=request.user,
+        )
+        return Response(
+            {
+                "message": "Submission created successfully",
+                "submission": SubmissionSerializer(submission).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class ProjectSubmissionDetailView(ProjectScopedView):
@@ -224,14 +207,7 @@ class ProjectSubmissionDetailView(ProjectScopedView):
         error, submission = self._lookup(request)
         if error is not None:
             return error
-        try:
-            return Response(services.submission_detail(submission))
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error retrieving submission %s", submission_id)
-            return Response(
-                {"error": f"Failed to retrieve submission: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        return Response(services.submission_detail(submission))
 
     def put(self, request: Request, project_id: str, submission_id: str) -> Response:
         project = self.get_project()
@@ -246,46 +222,31 @@ class ProjectSubmissionDetailView(ProjectScopedView):
                 {"error": "submission_name is required"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        try:
-            submission.submission_name = submission_name
-            submission.save(update_fields=["submission_name", "updated_at"])
-            return Response(
-                {
-                    "message": "Submission updated successfully",
-                    "submission": SubmissionSerializer(submission).data,
-                }
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error updating submission %s", submission_id)
-            return Response(
-                {"error": f"Database error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        submission.submission_name = submission_name
+        submission.save(update_fields=["submission_name", "updated_at"])
+        return Response(
+            {
+                "message": "Submission updated successfully",
+                "submission": SubmissionSerializer(submission).data,
+            }
+        )
 
     def delete(self, request: Request, project_id: str, submission_id: str) -> Response:
         project = self.get_project()
         submission = self.get_submission(project) if project else None
         if submission is None:
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
-        if not services.can_manage_submission(submission, request.user):
-            return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
-
-        try:
-            project_id, name = submission.project_id, submission.submission_name
-            services.purge_submission(submission)
-            log_event(
-                ActivityType.SUBMISSION_DELETED,
-                project_id,
-                {"submission_id": submission_id, "submission_name": name},
-                user=request.user,
-            )
-            return Response({"message": f"Submission {submission_id} deleted successfully"})
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error deleting submission %s", submission_id)
-            return Response(
-                {"error": f"Failed to delete submission: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        # get_submission() already required can_edit_submission(): someone
+        # else's submission is a 404, so its existence is not disclosed.
+        project_id, name = submission.project_id, submission.submission_name
+        services.purge_submission(submission)
+        log_event(
+            ActivityType.SUBMISSION_DELETED,
+            project_id,
+            {"submission_id": submission_id, "submission_name": name},
+            user=request.user,
+        )
+        return Response({"message": f"Submission {submission_id} deleted successfully"})
 
 
 # ---------------------------------------------------------------------------
@@ -302,21 +263,14 @@ class ProjectSubmissionIsolateListView(ProjectScopedView):
         if submission is None:
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        try:
-            isolates = services.visible_isolates(submission, request.user).order_by("-created_at")
-            return Response(
-                {
-                    "submission_id": str(submission.pk),
-                    "isolates": IsolateSerializer(isolates, many=True).data,
-                    "total": isolates.count(),
-                }
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error listing isolates of submission %s", submission_id)
-            return Response(
-                {"error": f"Failed to list isolates: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        isolates = services.visible_isolates(submission, request.user).order_by("-created_at")
+        return Response(
+            {
+                "submission_id": str(submission.pk),
+                "isolates": IsolateSerializer(isolates, many=True).data,
+                "total": isolates.count(),
+            }
+        )
 
 
 class ProjectSubmissionIsolateDetailView(ProjectScopedView):
@@ -335,19 +289,10 @@ class ProjectSubmissionIsolateDetailView(ProjectScopedView):
         if submission is None:
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        try:
-            isolate = (
-                services.visible_isolates(submission, request.user).filter(pk=isolate_id).first()
-            )
-            if isolate is None:
-                return Response({"error": "Isolate not found"}, status=status.HTTP_404_NOT_FOUND)
-            return Response(IsolateSerializer(isolate).data)
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error retrieving isolate %s", isolate_id)
-            return Response(
-                {"error": f"Failed to retrieve isolate: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        isolate = services.visible_isolates(submission, request.user).filter(pk=isolate_id).first()
+        if isolate is None:
+            return Response({"error": "Isolate not found"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(IsolateSerializer(isolate).data)
 
 
 class ProjectSubmissionUploadView(ProjectScopedView):
@@ -370,9 +315,8 @@ class ProjectSubmissionUploadView(ProjectScopedView):
         upload = request.FILES.get("file")
         if upload is None:
             return Response({"error": "No file provided"}, status=status.HTTP_400_BAD_REQUEST)
-        filename = str(upload.name or "")
-        if not filename:
-            return Response({"error": "Invalid file"}, status=status.HTTP_400_BAD_REQUEST)
+        # Django drops a multipart part without a filename, so there is one.
+        filename = str(upload.name)
 
         lowered = filename.lower()
         if lowered.endswith((".tsv", ".txt")):
@@ -393,12 +337,6 @@ class ProjectSubmissionUploadView(ProjectScopedView):
             logger.exception("Failed to store uploaded file %s", filename)
             # The legacy message named MinIO; the store is now pluggable, so the
             # wording is neutral. Status code and shape are unchanged.
-            return Response(
-                {"error": f"Upload failed: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error uploading file %s to submission %s", filename, submission_id)
             return Response(
                 {"error": f"Upload failed: {exc}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -452,11 +390,8 @@ class ProjectSubmissionFileView(ProjectScopedView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        record = None
-        try:
-            record = SubmissionFile.objects.filter(pk=file_id, submission_id=submission.pk).first()
-        except Exception:  # noqa: BLE001 - a malformed id is simply "not found"
-            record = None
+        # The URL converter guarantees a well-formed UUID.
+        record = SubmissionFile.objects.filter(pk=file_id, submission_id=submission.pk).first()
         if record is None:
             return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
 
@@ -479,12 +414,6 @@ class ProjectSubmissionFileView(ProjectScopedView):
             logger.exception("Failed to delete object for file %s", file_id)
             return Response(
                 {"error": f"Object storage deletion failed: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error deleting file %s", file_id)
-            return Response(
-                {"error": f"Deletion failed: {exc}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
@@ -524,40 +453,33 @@ class ProjectSubmissionValidateView(ProjectScopedView):
         if submission is None:
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        try:
-            isolates = list(Isolate.objects.filter(submission_id=submission.pk))
-            validation_errors: list[Any] = []
-            sequence_errors: list[Any] = []
-            for isolate in isolates:
-                if isolate.error:
-                    validation_errors.append(_as_json(isolate.error))
-                if isolate.seq_error:
-                    sequence_errors.append(_as_json(isolate.seq_error))
+        isolates = list(Isolate.objects.filter(submission_id=submission.pk))
+        validation_errors: list[Any] = []
+        sequence_errors: list[Any] = []
+        for isolate in isolates:
+            if isolate.error:
+                validation_errors.append(_as_json(isolate.error))
+            if isolate.seq_error:
+                sequence_errors.append(_as_json(isolate.seq_error))
 
-            validated = sum(1 for isolate in isolates if isolate.status == IsolateStatus.VALIDATED)
-            return Response(
-                {
-                    "submission_id": str(submission.pk),
-                    "submission_name": submission.submission_name,
-                    "project_id": str(submission.project_id),
-                    "project_name": submission.project.name,
-                    "visibility": submission.project.privacy,
-                    "status": submission.status,
-                    "total_isolates": len(isolates),
-                    "validated": validated,
-                    "schema_errors_count": len(validation_errors),
-                    "sequence_errors_count": len(sequence_errors),
-                    "validation_errors": validation_errors,
-                    "sequence_errors": sequence_errors,
-                    "error_count": len(validation_errors) + len(sequence_errors),
-                }
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error retrieving validation status of %s", submission_id)
-            return Response(
-                {"error": f"Failed to retrieve validation status: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        validated = sum(1 for isolate in isolates if isolate.status == IsolateStatus.VALIDATED)
+        return Response(
+            {
+                "submission_id": str(submission.pk),
+                "submission_name": submission.submission_name,
+                "project_id": str(submission.project_id),
+                "project_name": submission.project.name,
+                "visibility": submission.project.privacy,
+                "status": submission.status,
+                "total_isolates": len(isolates),
+                "validated": validated,
+                "schema_errors_count": len(validation_errors),
+                "sequence_errors_count": len(sequence_errors),
+                "validation_errors": validation_errors,
+                "sequence_errors": sequence_errors,
+                "error_count": len(validation_errors) + len(sequence_errors),
+            }
+        )
 
     def post(self, request: Request, project_id: str, submission_id: str) -> Response:
         project = self.get_project()
@@ -690,11 +612,6 @@ class ProjectSubmissionUnpublishView(ProjectScopedView):
         submission = self.get_submission(project) if project else None
         if submission is None:
             return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
-        if not services.can_manage_submission(submission, request.user):
-            # Same no-leak 404 as DELETE: a contributor must not learn that a
-            # colleague's submission exists.
-            return Response({"error": "Submission not found"}, status=status.HTTP_404_NOT_FOUND)
-
         reverted = services.unpublish_isolates(submission, request.user)
         return Response(
             {
@@ -720,60 +637,51 @@ class DownloadIsolatesView(AgariPermissionMixin, APIView):
                 {"error": "isolates list is required"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        try:
-            isolates = list(
-                Isolate.objects.filter(
-                    pk__in=isolate_ids,
-                    status=IsolateStatus.PUBLISHED,
-                    object_id__isnull=False,
-                    isolate_data__isnull=False,
-                )
-                .filter(
-                    # Sequence files and row-level metadata: public projects,
-                    # or projects the caller belongs to. Isolates outside that
-                    # set are treated as if they did not exist.
-                    Q(submission__project__privacy=Privacy.PUBLIC)
-                    | Q(submission__project_id__in=accessible_project_ids(request.user))
-                )
-                .select_related("submission__project__pathogen__schema")
-                .order_by("tsv_row")
+        isolates = list(
+            Isolate.objects.filter(
+                pk__in=isolate_ids,
+                status=IsolateStatus.PUBLISHED,
+                object_id__isnull=False,
+                isolate_data__isnull=False,
             )
-            if not isolates:
-                return Response(
-                    {"error": "No valid isolates found"}, status=status.HTTP_404_NOT_FOUND
-                )
+            .filter(
+                # Sequence files and row-level metadata: public projects,
+                # or projects the caller belongs to. Isolates outside that
+                # set are treated as if they did not exist.
+                Q(submission__project__privacy=Privacy.PUBLIC)
+                | Q(submission__project_id__in=accessible_project_ids(request.user))
+            )
+            .select_related("submission__project__pathogen__schema")
+            .order_by("tsv_row")
+        )
+        if not isolates:
+            return Response({"error": "No valid isolates found"}, status=status.HTTP_404_NOT_FOUND)
 
-            tsv_data = _build_tsv(
-                [isolate.isolate_data or {} for isolate in isolates],
-                columns=_schema_columns(isolate.submission.project for isolate in isolates),
+        tsv_data = _build_tsv(
+            [isolate.isolate_data or {} for isolate in isolates],
+            columns=_schema_columns(isolate.submission.project for isolate in isolates),
+        )
+
+        download_links = []
+        for isolate in isolates:
+            download_links.append(
+                {
+                    "isolate_id": isolate.isolate_id,
+                    "project_id": str(isolate.submission.project_id),
+                    "project_name": isolate.submission.project.name,
+                    "download_url": s3.presigned_get_url(object_key(isolate.object_id))
+                    if isolate.object_id
+                    else None,
+                }
             )
 
-            download_links = []
-            for isolate in isolates:
-                download_links.append(
-                    {
-                        "isolate_id": isolate.isolate_id,
-                        "project_id": str(isolate.submission.project_id),
-                        "project_name": isolate.submission.project.name,
-                        "download_url": s3.presigned_get_url(object_key(isolate.object_id))
-                        if isolate.object_id
-                        else None,
-                    }
-                )
-
-            log_event(
-                ActivityType.DATA_DOWNLOAD,
-                isolates[0].submission.project_id,
-                {"sample_count": len(isolates)},
-                user=request.user,
-            )
-            return Response({"tsv_data": tsv_data, "download_links": download_links})
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error downloading isolates")
-            return Response(
-                {"error": f"Download error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        log_event(
+            ActivityType.DATA_DOWNLOAD,
+            isolates[0].submission.project_id,
+            {"sample_count": len(isolates)},
+            user=request.user,
+        )
+        return Response({"tsv_data": tsv_data, "download_links": download_links})
 
 
 class DownloadQueryView(AgariPermissionMixin, APIView):
@@ -786,54 +694,45 @@ class DownloadQueryView(AgariPermissionMixin, APIView):
         if not body:
             return Response({"error": "No JSON data provided"}, status=status.HTTP_400_BAD_REQUEST)
 
+        from apps.search.views import (
+            QueryNotAllowed,
+            apply_access_filter,
+            normalize_client_query,
+            validate_client_query,
+        )
+
         try:
-            from apps.search.views import (
-                QueryNotAllowed,
-                apply_access_filter,
-                normalize_client_query,
-                validate_client_query,
-            )
+            query = normalize_client_query(body)  # a dict in, a dict out
+            validate_client_query(query)
+        except (QueryNotAllowed, TypeError, ValueError) as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-            try:
-                query = normalize_client_query(body)
-                if not isinstance(query, dict):
-                    raise QueryNotAllowed("Invalid query body")
-                validate_client_query(query)
-            except (QueryNotAllowed, TypeError, ValueError) as exc:
-                return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-
-            try:
-                results = get_backend().search(apply_access_filter(query, request.user, rows=True))
-            except SearchUnavailable as exc:
-                return Response(
-                    {"error": f"Download error: {exc}"},
-                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
-                )
-
-            hits = results.get("hits", {}).get("hits", [])
-            if not hits:
-                return Response(
-                    {"error": "No matching isolates found"}, status=status.HTTP_404_NOT_FOUND
-                )
-
-            rows = [
-                {
-                    key: value
-                    for key, value in (hit.get("_source") or {}).items()
-                    if key not in _DOCUMENT_METADATA
-                }
-                for hit in hits
-            ]
-            projects = Project.objects.filter(
-                pk__in=_valid_uuids((hit.get("_source") or {}).get("project_id") for hit in hits)
-            ).select_related("pathogen__schema")
-            return Response({"tsv_data": _build_tsv(rows, columns=_schema_columns(projects))})
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Error downloading isolates by query")
+        try:
+            results = get_backend().search(apply_access_filter(query, request.user, rows=True))
+        except SearchUnavailable as exc:
             return Response(
                 {"error": f"Download error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
+
+        hits = results.get("hits", {}).get("hits", [])
+        if not hits:
+            return Response(
+                {"error": "No matching isolates found"}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        rows = [
+            {
+                key: value
+                for key, value in (hit.get("_source") or {}).items()
+                if key not in _DOCUMENT_METADATA
+            }
+            for hit in hits
+        ]
+        projects = Project.objects.filter(
+            pk__in=_valid_uuids((hit.get("_source") or {}).get("project_id") for hit in hits)
+        ).select_related("pathogen__schema")
+        return Response({"tsv_data": _build_tsv(rows, columns=_schema_columns(projects))})
 
 
 # ---------------------------------------------------------------------------

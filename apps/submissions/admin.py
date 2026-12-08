@@ -191,10 +191,6 @@ class IsolateAdmin(ModelAdmin):
             "<pre>{}</pre>", json.dumps(obj.isolate_data or {}, indent=2, default=str)
         )
 
-    def change_view(self, request, object_id, form_url="", extra_context=None):
-        # Isolates are never edited here; send the operator to the read-only view.
-        return super().change_view(request, object_id, form_url, extra_context)
-
 
 @admin.register(SubmissionFile)
 class SubmissionFileAdmin(ModelAdmin):

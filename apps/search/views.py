@@ -33,7 +33,7 @@ from apps.projects.models import Project
 from apps.submissions.models import Isolate, Submission
 
 from .backend import SearchUnavailable, get_backend
-from .tasks import BULK_SIZE
+from .sync import BULK_SIZE
 
 logger = logging.getLogger(__name__)
 
@@ -414,12 +414,6 @@ class SearchView(AgariPermissionMixin, APIView):
             return Response(
                 {"error": f"Search error: {exc}"}, status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
-        except Exception as exc:
-            logger.exception("Error searching samples")
-            return Response(
-                {"error": f"Search error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
         return Response(results)
 
 
@@ -453,12 +447,6 @@ class ReindexView(AgariPermissionMixin, APIView):
             return Response(
                 {"error": f"Reindexing error: {exc}"},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
-        except Exception as exc:
-            logger.exception("Error during reindexing")
-            return Response(
-                {"error": f"Reindexing error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
     def _queryset(self):

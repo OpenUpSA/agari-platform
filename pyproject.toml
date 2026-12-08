@@ -68,6 +68,10 @@ select = [
 ]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+# Fixtures shared by import are redefined as test arguments: the pytest idiom.
+"tests/**/*.py" = ["F811"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["apps", "config"]
 
@@ -78,7 +82,7 @@ omit = ["*/migrations/*"]
 
 [tool.coverage.report]
 # CI fails below this. Raise it as coverage improves; never lower it.
-fail_under = 82
+fail_under = 89
 show_missing = true
 skip_covered = true
 exclude_also = [
