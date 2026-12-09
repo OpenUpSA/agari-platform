@@ -3,7 +3,7 @@
 The legacy ``validate_against_schema`` used ``jsonschema``'s draft-7 validator and
 returned a list of error objects built from the first four schema keywords the
 frontend knows how to render (``x-hint``, ``description``, ...). The shape of
-those objects is part of the API contract — ``GET .../validate2`` hands them
+those objects is part of the API contract — ``GET .../validate`` hands them
 straight back — so it is reproduced exactly.
 """
 

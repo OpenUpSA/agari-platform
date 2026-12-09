@@ -253,9 +253,9 @@ def test_a_non_member_sees_no_unpublished_submission(
     base = f"/projects/{public_project.pk}"
     authenticate(plain_user)
 
-    listed = api.get(f"{base}/submissions2").json()["submissions"]
+    listed = api.get(f"{base}/submissions").json()["submissions"]
     assert str(hidden.pk) not in {row["id"] for row in listed}
-    assert api.get(f"{base}/submissions2/{hidden.pk}").status_code == 404
+    assert api.get(f"{base}/submissions/{hidden.pk}").status_code == 404
     isolates = api.get(f"{base}/submissions/{hidden.pk}/isolates")
     assert isolates.status_code != 200 or isolates.json()["isolates"] == []
     pk = hidden.isolates.get().pk
@@ -285,9 +285,9 @@ def test_project_members_still_see_unpublished_work(api, authenticate, project_a
     base = f"/projects/{project.pk}"
     authenticate(project_admin)
 
-    listed = api.get(f"{base}/submissions2").json()["submissions"]
+    listed = api.get(f"{base}/submissions").json()["submissions"]
     assert str(validated.pk) in {row["id"] for row in listed}
-    assert api.get(f"{base}/submissions2/{validated.pk}").status_code == 200
+    assert api.get(f"{base}/submissions/{validated.pk}").status_code == 200
     assert len(api.get(f"{base}/submissions/{validated.pk}/isolates").json()["isolates"]) == 1
 
 

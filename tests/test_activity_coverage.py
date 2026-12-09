@@ -71,8 +71,8 @@ def test_publish_and_unpublish_are_logged_against_the_project_and_user(
     authenticate(project_admin)
     base = f"/projects/{project.pk}/submissions/{submission.pk}"
 
-    assert api.post(f"{base}/publish2").status_code == 200
-    assert api.post(f"{base}/unpublish2").status_code == 200
+    assert api.post(f"{base}/publish").status_code == 200
+    assert api.post(f"{base}/unpublish").status_code == 200
 
     for log_type in ("submission_published", "submission_unpublished"):
         (on_project,) = _entries(project.pk, log_type)
@@ -86,7 +86,7 @@ def test_deleting_a_submission_is_logged_on_the_project(api, authenticate, proje
     submission = Submission.objects.create(project=project, submission_name="Doomed")
     authenticate(project_admin)
 
-    assert api.delete(f"/projects/{project.pk}/submissions2/{submission.pk}").status_code == 200
+    assert api.delete(f"/projects/{project.pk}/submissions/{submission.pk}").status_code == 200
 
     (entry,) = _entries(project.pk, "submission_deleted")
     assert entry["submission_name"] == "Doomed"

@@ -3,14 +3,8 @@
 Every path, status code and message string is fixed, because the React client
 renders these strings directly and branches on the status codes.
 
-Two things are worth knowing before reading on:
-
-* ``submissions2`` is the live namespace. The older ``/submissions/`` paths exist
-  for a subset of routes (isolates, upload, validate, publish), which is why the
-  URL patterns mix the two spellings. Do not "tidy" them up — the client calls
-  both.
-* a missing submission is reported as 404 even when the real reason is a
-  permission denial, so the API never leaks which submissions exist.
+A missing submission is reported as 404 even when the real reason is a
+permission denial, so the API never leaks which submissions exist.
 """
 
 from __future__ import annotations
@@ -121,10 +115,10 @@ class ProjectScopedView(AgariPermissionMixin, APIView):
 
 
 # ---------------------------------------------------------------------------
-# /projects/<project_id>/submissions2
+# /projects/<project_id>/submissions
 # ---------------------------------------------------------------------------
 class ProjectSubmissionListView(ProjectScopedView):
-    """``GET`` (list) and ``POST`` (create) on ``/projects/<project_id>/submissions2``."""
+    """``GET`` (list) and ``POST`` (create) on ``/projects/<project_id>/submissions``."""
 
     agari_permissions = {
         "GET": "view_project_submissions",
@@ -181,7 +175,7 @@ class ProjectSubmissionListView(ProjectScopedView):
 
 
 class ProjectSubmissionDetailView(ProjectScopedView):
-    """``GET``/``PUT``/``DELETE`` on ``/projects/<project_id>/submissions2/<id>``."""
+    """``GET``/``PUT``/``DELETE`` on ``/projects/<project_id>/submissions/<id>``."""
 
     agari_permissions = {
         "GET": "view_project_submissions",
@@ -296,7 +290,7 @@ class ProjectSubmissionIsolateDetailView(ProjectScopedView):
 
 
 class ProjectSubmissionUploadView(ProjectScopedView):
-    """``POST /projects/<project_id>/submissions/<submission_id>/upload2``."""
+    """``POST /projects/<project_id>/submissions/<submission_id>/files``."""
 
     agari_permission = "upload_submission"
     parser_classes = (MultiPartParser, FormParser, JSONParser)
@@ -373,7 +367,7 @@ class ProjectSubmissionUploadView(ProjectScopedView):
 
 
 class ProjectSubmissionFileView(ProjectScopedView):
-    """``DELETE /projects/<project_id>/submissions/<submission_id>/files2/<file_id>``."""
+    """``DELETE /projects/<project_id>/submissions/<submission_id>/files/<file_id>``."""
 
     agari_permission = "upload_submission"
 
@@ -443,7 +437,7 @@ class ProjectSubmissionOverwriteView(ProjectScopedView):
 
 
 class ProjectSubmissionValidateView(ProjectScopedView):
-    """``GET``/``POST`` on ``/projects/<project_id>/submissions/<id>/validate2``."""
+    """``GET``/``POST`` on ``/projects/<project_id>/submissions/<id>/validate``."""
 
     agari_permissions = {"GET": "upload_submission", "POST": "upload_submission"}
 
@@ -578,7 +572,7 @@ class ProjectSubmissionValidateView(ProjectScopedView):
 
 
 class ProjectSubmissionPublishView(ProjectScopedView):
-    """``POST /projects/<project_id>/submissions/<submission_id>/publish2``."""
+    """``POST /projects/<project_id>/submissions/<submission_id>/publish``."""
 
     agari_permission = "publish_submission"
 
@@ -603,7 +597,7 @@ class ProjectSubmissionPublishView(ProjectScopedView):
 
 
 class ProjectSubmissionUnpublishView(ProjectScopedView):
-    """``POST /projects/<project_id>/submissions/<submission_id>/unpublish2``."""
+    """``POST /projects/<project_id>/submissions/<submission_id>/unpublish``."""
 
     agari_permission = "publish_submission"
 

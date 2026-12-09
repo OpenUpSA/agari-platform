@@ -121,7 +121,7 @@ class SubmissionFile(UUIDModel):
 
     ``parent_file_id`` links a split FASTA part back to the file it was cut from
     (the legacy worker's ``is_split`` flag), which is what makes
-    ``DELETE /projects/<p>/submissions/<s>/files2/<file_id>`` able to remove a
+    ``DELETE /projects/<p>/submissions/<s>/files/<file_id>`` able to remove a
     whole split set at once.
     """
 

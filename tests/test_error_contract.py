@@ -119,7 +119,7 @@ def test_method_not_allowed_is_flat_json(api):
 def test_permission_denied_keeps_json_types(api, authenticate, plain_user, project):
     authenticate(plain_user)
 
-    response = api.get(f"/projects/{project.pk}/submissions2")
+    response = api.get(f"/projects/{project.pk}/submissions")
 
     assert response.status_code == 403
     body = json_body(response)

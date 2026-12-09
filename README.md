@@ -77,15 +77,16 @@ All routes are served from the site root (no `/api` prefix).
 | Organisations | `GET/POST /organisations/`, `GET/PUT/DELETE /organisations/<id>`, `GET/POST /organisations/<id>/members`, `GET /organisations/<id>/members/<user_id>`, `DELETE /organisations/members`, `POST /organisations/<id>/owner` |
 | Projects | `GET/POST /projects/`, `GET/PUT/DELETE /projects/<id>`, `POST /projects/<id>/restore`, `GET/POST /projects/<id>/users`, `DELETE /projects/<id>/users/<user_id>`, `GET /projects/<id>/members/<user_id>` |
 | Pathogens & schemas | `GET/POST /pathogens/`, `GET/PUT/DELETE /pathogens/<id>`, `POST /pathogens/<id>/restore`, `GET/POST /schemas/`, `GET /schemas/<id>` |
-| Submissions | `GET/POST /projects/<id>/submissions2`, `GET/PUT/DELETE /projects/<id>/submissions2/<sid>`, `GET /projects/<id>/submissions/<sid>/isolates[/<iid>]`, `POST .../upload2`, `DELETE .../files2/<fid>`, `POST .../overwrite`, `GET/POST .../validate2`, `POST .../publish2`, `POST .../unpublish2` |
+| Submissions | `GET/POST /projects/<id>/submissions`, `GET/PUT/DELETE /projects/<id>/submissions/<sid>`, `GET /projects/<id>/submissions/<sid>/isolates[/<iid>]`, `POST .../files`, `DELETE .../files/<fid>`, `POST .../overwrite`, `GET/POST .../validate`, `POST .../publish`, `POST .../unpublish` |
 | Search & download | `POST /search/`, `POST /search/reindex`, `POST /search/reindex/<sid>`, `POST /download/isolates`, `POST /download/query` |
 | Invites | `GET/DELETE /invites/project/<pid>` and `.../<user_id>`, `GET/DELETE /invites/organisation/<oid>` and `.../<user_id>`, `POST /invites/project/<token>/accept`, `POST /invites/organisation/<token>/accept`, `POST /invites/email/<token>/confirm`, `POST /invites/login/<token>/accept` |
 | Activity & jobs | `GET /activity-log/<resource_id>`, `GET /admin/stats`, `GET /admin/jobs`, `GET/POST/DELETE /admin/jobs/<job_id>` |
 | API docs | `GET /docs/`, `GET /redoc/`, `GET /api/schema/` |
 | Admin UI | `/admin/` (Unfold) |
 
-`submissions2` and the `.../submissions/<sid>/...` spellings are both live — the
-client calls both, so they must not be unified.
+The legacy `2` spellings (`submissions2`, `upload2`, `files2`, `validate2`,
+`publish2`, `unpublish2`) still resolve to the same views for one release, so a
+browser on the previous SPA build keeps working; they are due to be removed.
 
 ## Development
 
@@ -102,7 +103,8 @@ worker when they are there, and skips otherwise. CI provides them; locally:
 
 ```console
 docker run -d --name es -p 9200:9200 -e discovery.type=single-node \
-  -e xpack.security.enabled=false docker.elastic.co/elasticsearch/elasticsearch:7.17.15
+  -e xpack.security.enabled=false -e ES_JAVA_OPTS="-Xms512m -Xmx512m" \
+  docker.elastic.co/elasticsearch/elasticsearch:7.17.15
 docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=agari \
   -e MINIO_ROOT_PASSWORD=agari-secret bitnamilegacy/minio:2025.5.24-debian-12-r5
 AGARI_TEST_ELASTICSEARCH_URL=http://localhost:9200 \
@@ -110,6 +112,10 @@ AGARI_TEST_S3_ENDPOINT=http://localhost:9000 \
 AGARI_TEST_S3_ACCESS_KEY=agari AGARI_TEST_S3_SECRET_KEY=agari-secret \
 uv run pytest tests/integration
 ```
+
+Keep `ES_JAVA_OPTS`: without it Elasticsearch takes half the machine's RAM for
+its heap (15 GiB on a 30 GiB laptop) and keeps it, which is enough to run a
+desktop out of memory next to a k3d stack. CI sets the same 512 MiB.
 
 Coverage is gated at 100% (line and branch) in CI, which runs the integration
 tests on Postgres. Search and object storage are only exercised there, so a

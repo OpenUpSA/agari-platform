@@ -1,10 +1,11 @@
 """The HTTP surface must match the legacy Flask service.
 
-The React client is unchanged, so this is the test that protects it: every path
-the legacy service exposed has to resolve here. Those routes were parsed out of
-``agari-folio/app.py`` once and frozen into ``LEGACY_ROUTES`` below, so the
-suite no longer needs that checkout beside it — the contract is readable in this
-file, and a dropped endpoint still fails.
+This is the test that protects the React client: every path the legacy service
+exposed has to resolve here, unless it was deliberately renamed (see
+``RENAMED_ROUTES``). Those routes were parsed out of ``agari-folio/app.py`` once
+and frozen into ``LEGACY_ROUTES`` below, so the suite no longer needs that
+checkout beside it — the contract is readable in this file, and a dropped
+endpoint still fails.
 """
 
 from __future__ import annotations
@@ -86,16 +87,16 @@ FROZEN_PATHS = {
     "projects/<project>/users/<user>",
     "projects/<project>/members/<user>",
     # submissions
-    "projects/<project>/submissions2",
-    "projects/<project>/submissions2/<submission>",
+    "projects/<project>/submissions",
+    "projects/<project>/submissions/<submission>",
     "projects/<project>/submissions/<submission>/isolates",
     "projects/<project>/submissions/<submission>/isolates/<isolate>",
-    "projects/<project>/submissions/<submission>/upload2",
-    "projects/<project>/submissions/<submission>/files2/<file>",
+    "projects/<project>/submissions/<submission>/files",
+    "projects/<project>/submissions/<submission>/files/<file>",
     "projects/<project>/submissions/<submission>/overwrite",
-    "projects/<project>/submissions/<submission>/validate2",
-    "projects/<project>/submissions/<submission>/publish2",
-    "projects/<project>/submissions/<submission>/unpublish2",
+    "projects/<project>/submissions/<submission>/validate",
+    "projects/<project>/submissions/<submission>/publish",
+    "projects/<project>/submissions/<submission>/unpublish",
     # downloads
     "download/isolates",
     "download/query",
@@ -188,14 +189,40 @@ LEGACY_ROUTES = frozenset(
 )
 
 
+#: Legacy submission paths that were renamed: the ``2`` spellings, mapped to the
+#: plain path that replaced them. Nothing calls the old spellings any more; they
+#: are kept for one release so a browser on the previous SPA build keeps working.
+RENAMED_ROUTES = {
+    "projects/<project>/submissions2": "projects/<project>/submissions",
+    "projects/<project>/submissions2/<submission>": "projects/<project>/submissions/<submission>",
+    "projects/<project>/submissions/<submission>/upload2": "projects/<project>/submissions/<submission>/files",
+    "projects/<project>/submissions/<submission>/files2/<file>": (
+        "projects/<project>/submissions/<submission>/files/<file>"
+    ),
+    "projects/<project>/submissions/<submission>/validate2": "projects/<project>/submissions/<submission>/validate",
+    "projects/<project>/submissions/<submission>/publish2": "projects/<project>/submissions/<submission>/publish",
+    "projects/<project>/submissions/<submission>/unpublish2": (
+        "projects/<project>/submissions/<submission>/unpublish"
+    ),
+}
+
+
 def test_every_legacy_route_is_still_in_the_frozen_inventory():
-    """Nothing legacy may be dropped: the SPA may still call any of these.
+    """Nothing legacy may be dropped without a deliberate rename.
 
     Resolution itself is covered by ``test_every_frozen_path_resolves`` — the
     subset assertion below is what makes that test cover the legacy surface too.
     """
-    missing = LEGACY_ROUTES - FROZEN_PATHS
+    assert set(RENAMED_ROUTES) <= LEGACY_ROUTES
+    assert set(RENAMED_ROUTES.values()) <= FROZEN_PATHS
+    missing = LEGACY_ROUTES - FROZEN_PATHS - set(RENAMED_ROUTES)
     assert not missing, f"legacy paths absent from FROZEN_PATHS: {sorted(missing)}"
+
+
+@pytest.mark.parametrize(("old", "new"), sorted(RENAMED_ROUTES.items()))
+def test_renamed_routes_still_reach_the_same_view(old, new):
+    """Temporary: remove with ``legacy_project_urlpatterns`` in the next release."""
+    assert resolve(_concrete(old)).func.view_class is resolve(_concrete(new)).func.view_class
 
 
 def test_every_frozen_path_resolves():
@@ -211,17 +238,17 @@ def test_every_frozen_path_resolves():
 def test_uuid_converters_reject_non_uuid_ids():
     """The legacy API took free-text ids; a malformed id is now a plain 404."""
     with pytest.raises(Resolver404):
-        resolve("/projects/not-a-uuid/submissions2")
+        resolve("/projects/not-a-uuid/submissions")
 
 
 @pytest.mark.parametrize(
     ("path", "expected_name"),
     [
         ("info/health", "health"),
-        ("projects/<project>/submissions2", "submission-list"),
-        ("projects/<project>/submissions/<submission>/validate2", "submission-validate"),
-        ("projects/<project>/submissions/<submission>/publish2", "submission-publish"),
-        ("projects/<project>/submissions/<submission>/unpublish2", "submission-unpublish"),
+        ("projects/<project>/submissions", "submission-list"),
+        ("projects/<project>/submissions/<submission>/validate", "submission-validate"),
+        ("projects/<project>/submissions/<submission>/publish", "submission-publish"),
+        ("projects/<project>/submissions/<submission>/unpublish", "submission-unpublish"),
         ("download/isolates", "download-isolates"),
         ("download/query", "download-query"),
         ("search/", "search"),

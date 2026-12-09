@@ -86,13 +86,13 @@ def test_upload_validate_work_publish_and_open_up(
     authenticate(contributor)
     for name, content in (("isolates.tsv", TSV), ("sequences.fa", FASTA)):
         response = api.post(
-            f"{writes}/{submission.pk}/upload2", {"file": upload(name, content)}, format="multipart"
+            f"{writes}/{submission.pk}/files", {"file": upload(name, content)}, format="multipart"
         )
         assert response.status_code in (200, 201), response.data
     assert len(dict(live_storage.iter_objects())) == 2
 
     # -- validate: rows are checked and indexed, the sequence check is queued
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
     assert response.status_code == 200, response.data
     submission.refresh_from_db()
     assert submission.status == SubmissionStatus.VALIDATING
@@ -114,7 +114,7 @@ def test_upload_validate_work_publish_and_open_up(
     assert live_storage.get_object_bytes(isolates[0].object_id).startswith(b">ISO-1")
 
     # -- publish: still private, so a stranger sees nothing
-    assert api.post(f"{writes}/{submission.pk}/publish2").status_code == 200
+    assert api.post(f"{writes}/{submission.pk}/publish").status_code == 200
     assert {doc["status"] for doc in stored(live_search).values()} == {"published"}
     authenticate(plain_user)
     assert _search(api) == []
@@ -139,7 +139,7 @@ def test_upload_validate_work_publish_and_open_up(
 
     # -- unpublish: hidden again, and nothing has drifted
     authenticate(contributor)
-    assert api.post(f"{writes}/{submission.pk}/unpublish2").status_code == 200
+    assert api.post(f"{writes}/{submission.pk}/unpublish").status_code == 200
     authenticate(plain_user)
     assert _search(api) == []
     assert Isolate.objects.filter(status=IsolateStatus.VALIDATED).count() == 2
