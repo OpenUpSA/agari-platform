@@ -31,7 +31,6 @@ API routes are declared first, so they win.
 from __future__ import annotations
 
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
@@ -75,6 +74,7 @@ urlpatterns = [
     path("organisations/", include(organisations_urls.urlpatterns)),
     path("projects/", include(projects_urls.urlpatterns)),
     path("projects/", include(submissions_urls.project_urlpatterns)),
+    path("projects/", include(submissions_urls.legacy_project_urlpatterns)),
     path("download/", include(submissions_urls.download_urlpatterns)),
     path("search/", include(search_urls.urlpatterns)),
     path("invites/", include(invites_urls.urlpatterns)),
@@ -92,9 +92,6 @@ urlpatterns = [
     path("docs/", SwaggerView.as_view(), name="swagger-ui"),
     path("redoc/", RedocView.as_view(), name="redoc"),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
 # Every error leaves the API in the legacy ``{"error": ...}`` envelope, including
 # paths that match no route at all (see ``apps.core.views.not_found``).

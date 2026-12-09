@@ -114,9 +114,8 @@ def _detail_to_payload(detail: Any) -> tuple[str, Any]:
                 key: value for key, value in detail.items() if key != "detail"
             }
         return "Request failed", detail
-    if isinstance(detail, list):
-        return "; ".join(str(item) for item in detail), detail
-    return str(detail), None
+    # DRF's handler answers with a dict or, for a list of messages, a list.
+    return "; ".join(str(item) for item in detail), detail
 
 
 def agari_exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:

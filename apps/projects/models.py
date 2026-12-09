@@ -21,7 +21,7 @@ from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from apps.core.enums import Privacy, ProjectRole, Role
+from apps.core.enums import Privacy, ProjectRole
 from apps.core.models import BaseModel, TimeStampedModel
 
 
@@ -62,25 +62,10 @@ class Project(BaseModel):
     def __str__(self) -> str:
         return self.name
 
-    @property
-    def is_public(self) -> bool:
-        return self.privacy == Privacy.PUBLIC
-
-    @property
-    def is_visible_to_anonymous(self) -> bool:
-        """``public`` and ``semi-private`` projects are listable without a token."""
-        return self.privacy in {Privacy.PUBLIC, Privacy.SEMI_PRIVATE}
-
-    def member_count(self) -> int:
-        return self.memberships.filter(deleted_at__isnull=True).count()
-
 
 class ProjectMembershipQuerySet(models.QuerySet):
     def alive(self):
         return self.filter(deleted_at__isnull=True)
-
-    def for_user(self, user):
-        return self.alive().filter(user=user)
 
 
 class ProjectMembership(TimeStampedModel):
@@ -124,8 +109,3 @@ class ProjectMembership(TimeStampedModel):
     def soft_delete(self) -> None:
         self.deleted_at = timezone.now()
         self.save(update_fields=["deleted_at"])
-
-    @property
-    def role_identifier(self) -> str:
-        """The ``attr-*`` role identifier this membership maps to."""
-        return str(Role.from_project_role(self.role))

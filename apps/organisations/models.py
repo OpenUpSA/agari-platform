@@ -48,17 +48,6 @@ class Organisation(BaseModel):
         """Stable, human-readable identifier used in exports and group names."""
         return self.name.lower().replace(" ", "-")
 
-    def member_count(self) -> int:
-        return self.memberships.filter(deleted_at__isnull=True).count()
-
-
-class OrganisationMembershipQuerySet(models.QuerySet):
-    def alive(self):
-        return self.filter(deleted_at__isnull=True)
-
-    def for_user(self, user):
-        return self.alive().filter(user=user)
-
 
 class OrganisationMembership(TimeStampedModel):
     """One user's role inside one organisation."""
@@ -75,8 +64,6 @@ class OrganisationMembership(TimeStampedModel):
     )
     role = models.CharField(max_length=32, choices=OrgRole.choices, default=OrgRole.VIEWER)
     deleted_at = models.DateTimeField(null=True, blank=True, default=None, db_index=True)
-
-    objects = OrganisationMembershipQuerySet.as_manager()
 
     class Meta:
         verbose_name = _("organisation membership")

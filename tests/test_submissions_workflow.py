@@ -5,9 +5,6 @@ upload a TSV and a FASTA file, validate, publish and download — the exact
 journey the React client drives. Everything external is faked (see
 ``conftest``) and the task queue runs inline, so a passing run means the views,
 services, worker, storage layer and serialisers all agree with each other.
-
-Note the legacy URL split, which the client follows: list/detail live under
-``submissions2``, everything else under ``submissions``.
 """
 
 from __future__ import annotations
@@ -22,10 +19,7 @@ from apps.core.enums import IsolateStatus, SubmissionStatus
 from apps.submissions.models import Isolate, Submission, SubmissionFile
 from tests.conftest import add_project_member
 
-# The sequence worker runs its per-isolate extraction in a thread pool, so it
-# needs its own committed connection: pytest-django's default wrapping
-# transaction would deadlock SQLite against it.
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = pytest.mark.django_db
 
 WORKFLOW_SCHEMA = {
     "type": "object",
@@ -88,8 +82,8 @@ def contributor(project, user_factory):
 
 @pytest.fixture
 def base(project):
-    """List/detail routes — the legacy ``submissions2`` spelling."""
-    return f"/projects/{project.pk}/submissions2"
+    """List/detail routes."""
+    return f"/projects/{project.pk}/submissions"
 
 
 @pytest.fixture
@@ -207,7 +201,7 @@ def test_rename_submission(api, authenticate, contributor, base, submission):
 # ---------------------------------------------------------------------------
 def test_upload_tsv_and_fasta(api, writes, authenticate, contributor, submission, object_store):
     authenticate(contributor)
-    url = f"{writes}/{submission.pk}/upload2"
+    url = f"{writes}/{submission.pk}/files"
 
     first = api.post(url, {"file": upload("isolates.tsv", TSV)}, format="multipart")
     assert first.status_code == 201, first.data
@@ -228,7 +222,7 @@ def test_duplicate_upload_is_skipped_with_a_200(
     api, writes, authenticate, contributor, submission, object_store
 ):
     authenticate(contributor)
-    url = f"{writes}/{submission.pk}/upload2"
+    url = f"{writes}/{submission.pk}/files"
 
     api.post(url, {"file": upload("isolates.tsv", TSV)}, format="multipart")
     again = api.post(url, {"file": upload("isolates.tsv", TSV)}, format="multipart")
@@ -245,7 +239,7 @@ def test_upload_rejects_an_unknown_extension(api, writes, authenticate, contribu
     authenticate(contributor)
 
     response = api.post(
-        f"{writes}/{submission.pk}/upload2", {"file": upload("notes.pdf", "x")}, format="multipart"
+        f"{writes}/{submission.pk}/files", {"file": upload("notes.pdf", "x")}, format="multipart"
     )
 
     assert response.status_code == 400
@@ -255,7 +249,7 @@ def test_upload_rejects_an_unknown_extension(api, writes, authenticate, contribu
 def test_upload_requires_a_file(api, writes, authenticate, contributor, submission):
     authenticate(contributor)
 
-    response = api.post(f"{writes}/{submission.pk}/upload2", {}, format="multipart")
+    response = api.post(f"{writes}/{submission.pk}/files", {}, format="multipart")
 
     assert response.status_code == 400
     assert response.data == {"error": "No file provided"}
@@ -266,7 +260,7 @@ def test_upload_is_allowed_while_validating_but_not_after_finalisation(
 ):
     """``validating`` is still uploadable — the legacy set is draft/error/validating/validated."""
     authenticate(contributor)
-    url = f"{writes}/{submission.pk}/upload2"
+    url = f"{writes}/{submission.pk}/files"
     Submission.objects.filter(pk=submission.pk).update(status=SubmissionStatus.VALIDATING)
 
     allowed = api.post(url, {"file": upload("isolates.tsv", TSV)}, format="multipart")
@@ -284,14 +278,14 @@ def test_delete_file_removes_the_object(
 ):
     authenticate(contributor)
     uploaded = api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("isolates.tsv", TSV)},
         format="multipart",
     )
     file_id = uploaded.data["file"]["id"]
     assert len(object_store.objects) == 1
 
-    response = api.delete(f"{writes}/{submission.pk}/files2/{file_id}")
+    response = api.delete(f"{writes}/{submission.pk}/files/{file_id}")
 
     assert response.status_code == 200
     assert response.data["message"] == "File deleted successfully"
@@ -304,7 +298,7 @@ def test_delete_file_is_refused_once_isolates_reference_it(
 ):
     authenticate(contributor)
     uploaded = api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("sequences.fa", FASTA)},
         format="multipart",
     )
@@ -317,7 +311,7 @@ def test_delete_file_is_refused_once_isolates_reference_it(
         tsv_row=1,
     )
 
-    response = api.delete(f"{writes}/{submission.pk}/files2/{record.pk}")
+    response = api.delete(f"{writes}/{submission.pk}/files/{record.pk}")
 
     assert response.status_code == 400
     assert "1 isolates reference this object" in response.data["error"]
@@ -330,7 +324,7 @@ def test_delete_file_is_refused_once_isolates_reference_it(
 def test_validate_requires_a_tsv_file(api, writes, authenticate, contributor, submission):
     authenticate(contributor)
 
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     assert response.status_code == 400
     assert response.data == {
@@ -347,7 +341,7 @@ def test_validate_conflicts_with_a_running_validation(
     authenticate(contributor)
     Submission.objects.filter(pk=submission.pk).update(status=SubmissionStatus.VALIDATING)
 
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     assert response.status_code == 409
     assert response.data == {"error": "Validation already in progress for this submission"}
@@ -360,12 +354,12 @@ def test_validate_and_worker_run_end_to_end(
 ):
     """The full journey: upload → validate → sequence check → publish → download."""
     authenticate(contributor)
-    files = f"{writes}/{submission.pk}/upload2"
+    files = f"{writes}/{submission.pk}/files"
     api.post(files, {"file": upload("isolates.tsv", TSV)}, format="multipart")
     api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
 
     # -- validate ---------------------------------------------------------
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     assert response.status_code == 200, response.data
     assert response.data["total_isolates"] == 2
@@ -396,7 +390,7 @@ def test_validate_and_worker_run_end_to_end(
     assert "isolate_data" not in indexed, "the payload is flattened"
 
     # -- validation status ------------------------------------------------
-    status_response = api.get(f"{writes}/{submission.pk}/validate2")
+    status_response = api.get(f"{writes}/{submission.pk}/validate")
 
     assert status_response.status_code == 200
     assert status_response.data["status"] == SubmissionStatus.VALIDATED
@@ -417,7 +411,7 @@ def test_validate_and_worker_run_end_to_end(
     assert single.data["isolate_id"] == "ISO-1"
 
     # -- publish ----------------------------------------------------------
-    publish = api.post(f"{writes}/{submission.pk}/publish2")
+    publish = api.post(f"{writes}/{submission.pk}/publish")
 
     assert publish.status_code == 200
     assert publish.data == {"message": "Submission published successfully with 2 isolates"}
@@ -450,7 +444,7 @@ def test_validate_and_worker_run_end_to_end(
     assert download.data["download_links"][0]["project_name"] == submission.project.name
 
     # -- unpublish --------------------------------------------------------
-    unpublish = api.post(f"{writes}/{submission.pk}/unpublish2")
+    unpublish = api.post(f"{writes}/{submission.pk}/unpublish")
 
     assert unpublish.status_code == 200
     assert unpublish.data == {
@@ -470,17 +464,17 @@ def test_validate_records_schema_errors_instead_of_failing(
         "ISO-3\tSAMPLE-3\t2024-03-07\tsequences.fa\tISO-3\tnot-a-number\n"
     )
     api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("isolates.tsv", broken)},
         format="multipart",
     )
     api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("sequences.fa", FASTA)},
         format="multipart",
     )
 
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     assert response.status_code == 200, response.data
     assert response.data["total_isolates"] == 1
@@ -513,17 +507,17 @@ def test_validate_flags_a_duplicate_isolate_id_within_the_tsv(
         "ISO-2\tSAMPLE-3\t2024-03-07\tsequences.fa\tISO-2\n"
     )
     api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("isolates.tsv", duplicated)},
         format="multipart",
     )
     api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("sequences.fa", FASTA)},
         format="multipart",
     )
 
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     assert response.status_code == 200, response.data
     assert response.data["schema_errors"] == 2
@@ -547,17 +541,17 @@ def test_validate_reports_a_missing_fasta_header(
         "ISO-MISSING\tSAMPLE-9\t2024-04-09\tsequences.fa\tISO-MISSING\n"
     )
     api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("isolates.tsv", tsv)},
         format="multipart",
     )
     api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("sequences.fa", FASTA)},
         format="multipart",
     )
 
-    validate = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    validate = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
     assert validate.status_code == 200, validate.data
     assert validate.data["schema_errors"] == 0
     assert validate.data["validated_isolates"] == 1
@@ -572,7 +566,7 @@ def test_validate_reports_a_missing_fasta_header(
     submission.refresh_from_db()
     assert submission.status == SubmissionStatus.ERROR
 
-    status_response = api.get(f"{writes}/{submission.pk}/validate2")
+    status_response = api.get(f"{writes}/{submission.pk}/validate")
     assert status_response.data["sequence_errors_count"] == 1
     assert status_response.data["error_count"] == 1
 
@@ -587,7 +581,7 @@ def test_validation_status_requires_authentication(api, project, user_factory):
         project=project, submission_name="Draft", user=user_factory("anon-target@example.org")
     )
 
-    response = api.get(f"/projects/{project.pk}/submissions/{submission.pk}/validate2")
+    response = api.get(f"/projects/{project.pk}/submissions/{submission.pk}/validate")
 
     assert response.status_code == 401
 
@@ -599,7 +593,7 @@ def test_validation_status_is_denied_for_viewers(
     add_project_member(project, viewer, "project-viewer")
     authenticate(viewer)
 
-    response = api.get(f"{writes}/{submission.pk}/validate2")
+    response = api.get(f"{writes}/{submission.pk}/validate")
 
     assert response.status_code == 403
     assert response.data["error"] == "Permission denied"
@@ -608,7 +602,7 @@ def test_validation_status_is_denied_for_viewers(
 def test_validation_status_for_a_missing_submission_is_404(api, authenticate, contributor, writes):
     authenticate(contributor)
 
-    response = api.get(f"{writes}/{uuid.uuid4()}/validate2")
+    response = api.get(f"{writes}/{uuid.uuid4()}/validate")
 
     assert response.status_code == 404
     assert response.data == {"error": "Submission not found"}
@@ -619,7 +613,7 @@ def test_validation_status_on_a_fresh_draft_reports_no_isolates(
 ):
     authenticate(contributor)
 
-    response = api.get(f"{writes}/{submission.pk}/validate2")
+    response = api.get(f"{writes}/{submission.pk}/validate")
 
     assert response.status_code == 200
     assert response.data["status"] == SubmissionStatus.DRAFT
@@ -644,7 +638,7 @@ def test_validation_status_surfaces_stored_errors_as_json(
     )
     authenticate(contributor)
 
-    response = api.get(f"{writes}/{submission.pk}/validate2")
+    response = api.get(f"{writes}/{submission.pk}/validate")
 
     assert response.status_code == 200
     assert response.data["validation_errors"] == [stored]
@@ -653,26 +647,29 @@ def test_validation_status_surfaces_stored_errors_as_json(
 
 
 def test_revalidating_replaces_the_previous_isolates(
-    api, writes, authenticate, contributor, submission, object_store, search
+    api, writes, authenticate, contributor, submission, object_store, search, settings
 ):
     """Legacy ``DELETE isolates + re-insert``: a second run rebuilds the rows."""
+    settings.ALLOW_DUPLICATE_ISOLATE_IDS = False
     authenticate(contributor)
-    files = f"{writes}/{submission.pk}/upload2"
+    files = f"{writes}/{submission.pk}/files"
     api.post(files, {"file": upload("isolates.tsv", TSV)}, format="multipart")
     api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
 
-    first = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    first = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
     assert first.status_code == 200, first.data
     first_pks = set(Isolate.objects.filter(submission=submission).values_list("pk", flat=True))
     assert len(first_pks) == 2
 
-    second = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    second = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
     assert second.status_code == 200, second.data
     assert second.data["total_isolates"] == 2
+    # The first run's IDs are not duplicates of themselves.
+    assert second.data["schema_errors"] == 0, second.data
 
-    # The default manager hides the soft-deleted first run.
-    alive = Isolate.objects.filter(submission=submission, deleted_at__isnull=True)
-    second_pks = set(alive.values_list("pk", flat=True))
+    # The first run is gone, not soft-deleted: nothing filters soft-deleted
+    # isolates out of the status and publish queries.
+    second_pks = set(Isolate.objects.filter(submission=submission).values_list("pk", flat=True))
     assert len(second_pks) == 2
     assert second_pks.isdisjoint(first_pks), "old isolate rows must be dropped, not kept"
 
@@ -697,11 +694,11 @@ def test_an_all_error_tsv_queues_no_sequence_job(
         "isolate_id\tsample_id\tcollection_date\tfasta_file_name\tfasta_header_name\tn_isolates\n"
         "ISO-BAD\tSAMPLE-BAD\t2024-05-05\tsequences.fa\tISO-BAD\tnot-a-number\n"
     )
-    files = f"{writes}/{submission.pk}/upload2"
+    files = f"{writes}/{submission.pk}/files"
     api.post(files, {"file": upload("isolates.tsv", broken)}, format="multipart")
     api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
 
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     assert response.status_code == 200, response.data
     assert response.data["schema_errors"] == 1
@@ -714,11 +711,11 @@ def test_an_empty_tsv_reports_zero_isolates(
 ):
     authenticate(contributor)
     header_only = "isolate_id\tsample_id\tcollection_date\tfasta_file_name\tfasta_header_name\n"
-    files = f"{writes}/{submission.pk}/upload2"
+    files = f"{writes}/{submission.pk}/files"
     api.post(files, {"file": upload("isolates.tsv", header_only)}, format="multipart")
     api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
 
-    response = api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    response = api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     assert response.status_code == 200, response.data
     assert response.data["total_isolates"] == 0
@@ -733,7 +730,7 @@ def test_publish_refuses_an_unvalidated_submission(
 ):
     authenticate(contributor)
 
-    response = api.post(f"{writes}/{submission.pk}/publish2")
+    response = api.post(f"{writes}/{submission.pk}/publish")
 
     assert response.status_code == 400
     assert response.data["error"].startswith("Cannot publish: 0 of 0 isolates are ready")
@@ -761,7 +758,7 @@ def test_publish_is_refused_when_one_isolate_failed(
         seq_error={"row": 2, "seq_error": "not found"},
     )
 
-    response = api.post(f"{writes}/{submission.pk}/publish2")
+    response = api.post(f"{writes}/{submission.pk}/publish")
 
     assert response.status_code == 400
     assert response.data["error"] == (
@@ -880,7 +877,7 @@ def test_a_system_admin_may_drive_the_whole_workflow(
 
     authenticate(system_admin)
     created = api.post(
-        f"/projects/{project.pk}/submissions2",
+        f"/projects/{project.pk}/submissions",
         {"submission_name": "Admin batch"},
         format="json",
     )
@@ -888,7 +885,7 @@ def test_a_system_admin_may_drive_the_whole_workflow(
     submission = SubmissionModel.objects.get(pk=created.data["submission"]["id"])
 
     uploaded = api.post(
-        f"{writes}/{submission.pk}/upload2",
+        f"{writes}/{submission.pk}/files",
         {"file": upload("isolates.tsv", TSV)},
         format="multipart",
     )
@@ -926,10 +923,10 @@ def test_activity_log_records_the_workflow(
     from apps.activity.models import ActivityLog
 
     authenticate(contributor)
-    files = f"{writes}/{submission.pk}/upload2"
+    files = f"{writes}/{submission.pk}/files"
     api.post(files, {"file": upload("isolates.tsv", TSV)}, format="multipart")
     api.post(files, {"file": upload("sequences.fa", FASTA)}, format="multipart")
-    api.post(f"{writes}/{submission.pk}/validate2", {}, format="json")
+    api.post(f"{writes}/{submission.pk}/validate", {}, format="json")
 
     by_resource = {
         str(resource_id): log_type

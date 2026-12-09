@@ -5,7 +5,7 @@ from __future__ import annotations
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from apps.core.enums import OrgRole, SharingPolicy
+from apps.core.enums import OrgRole
 
 from .models import Organisation, OrganisationMembership
 
@@ -75,18 +75,11 @@ class OrganisationWriteSerializer(serializers.ModelSerializer):
         fields = ("name", "abbreviation", "url", "about", "sharing_policy")
 
     def validate_name(self, value: str) -> str:
-        if not value:
-            raise serializers.ValidationError("Organisation name is required")
+        # A blank name and an unknown sharing policy are refused by the model
+        # fields (blank=False, choices) before this runs.
         queryset = Organisation.all_objects.exclude(pk=self.instance.pk if self.instance else None)
         if queryset.filter(name=value).exists():
             raise serializers.ValidationError(f'Organisation with name "{value}" already exists')
-        return value
-
-    def validate_sharing_policy(self, value: str) -> str:
-        if value not in SharingPolicy.values:
-            raise serializers.ValidationError(
-                f"Invalid sharing policy. Must be one of: {', '.join(SharingPolicy.values)}"
-            )
         return value
 
 

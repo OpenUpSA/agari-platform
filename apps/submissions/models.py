@@ -18,8 +18,6 @@ user-defined.
 
 from __future__ import annotations
 
-import uuid
-
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -27,7 +25,6 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.core.enums import FileType, IsolateStatus, SubmissionStatus
 from apps.core.models import BaseModel, SoftDeleteQuerySet, TimeStampedModel, UUIDModel
-from apps.storage.keys import object_key
 
 
 class SubmissionQuerySet(models.QuerySet):
@@ -77,50 +74,6 @@ class Submission(UUIDModel, TimeStampedModel):
     def __str__(self) -> str:
         return self.submission_name
 
-    @property
-    def is_editable(self) -> bool:
-        """Only drafts that are not mid-validation accept new files."""
-        return self.status in {SubmissionStatus.DRAFT, SubmissionStatus.VALIDATED}
-
-    @property
-    def is_published(self) -> bool:
-        return self.status == SubmissionStatus.PUBLISHED
-
-    def recompute_status(self) -> str:
-        """All-or-nothing status derived from the isolates, as the worker did.
-
-        ``validated`` when every live isolate validated, ``error`` when any
-        failed, ``draft`` when there is nothing to validate yet. Published
-        submissions keep their status.
-        """
-        if self.status == SubmissionStatus.PUBLISHED:
-            return self.status
-
-        statuses = set(
-            self.isolates.filter(deleted_at__isnull=True).values_list("status", flat=True)
-        )
-        if not statuses:
-            new_status = SubmissionStatus.DRAFT
-        elif statuses == {IsolateStatus.VALIDATED}:
-            new_status = SubmissionStatus.VALIDATED
-        elif IsolateStatus.ERROR in statuses:
-            new_status = SubmissionStatus.ERROR
-        else:
-            new_status = SubmissionStatus.VALIDATING
-
-        if new_status != self.status:
-            self.status = new_status
-            self.save(update_fields=["status", "updated_at"])
-        return new_status
-
-
-class IsolateQuerySet(SoftDeleteQuerySet):
-    def alive(self):
-        return self.filter(deleted_at__isnull=True)
-
-    def with_errors(self):
-        return self.exclude(models.Q(error__isnull=True) & models.Q(seq_error__isnull=True))
-
 
 class Isolate(BaseModel):
     """One row of an uploaded TSV, plus its sequence-check result."""
@@ -141,7 +94,7 @@ class Isolate(BaseModel):
     #: Free-text identifier supplied in the TSV (``isolate_id`` column).
     isolate_id = models.CharField(max_length=255, blank=True, default="")
 
-    objects = IsolateQuerySet.as_manager()
+    objects = SoftDeleteQuerySet.as_manager()
 
     class Meta:
         verbose_name = _("isolate")
@@ -156,24 +109,11 @@ class Isolate(BaseModel):
     def __str__(self) -> str:
         return self.isolate_id or str(self.pk)
 
-    @property
-    def has_sequence_data(self) -> bool:
-        return self.files.filter(file_type=FileType.FASTA).exists()
-
-    def mark_validated(self) -> None:
-        self.status = IsolateStatus.VALIDATED
-        self.error = None
-        self.seq_error = None
-        self.save(update_fields=["status", "error", "seq_error", "updated_at"])
-
-    def mark_error(self, error: dict, *, sequence: bool = False) -> None:
-        """Record a failure. ``sequence`` picks the column, not the status."""
-        if sequence:
-            self.seq_error = error
-        else:
-            self.error = error
+    def mark_sequence_error(self, error: dict) -> None:
+        """Record a sequence-check failure in ``seq_error``."""
+        self.seq_error = error
         self.status = IsolateStatus.ERROR
-        self.save(update_fields=["status", "error", "seq_error", "updated_at"])
+        self.save(update_fields=["status", "seq_error", "updated_at"])
 
 
 class SubmissionFile(UUIDModel):
@@ -181,7 +121,7 @@ class SubmissionFile(UUIDModel):
 
     ``parent_file_id`` links a split FASTA part back to the file it was cut from
     (the legacy worker's ``is_split`` flag), which is what makes
-    ``DELETE /projects/<p>/submissions/<s>/files2/<file_id>`` able to remove a
+    ``DELETE /projects/<p>/submissions/<s>/files/<file_id>`` able to remove a
     whole split set at once.
     """
 
@@ -212,19 +152,3 @@ class SubmissionFile(UUIDModel):
 
     def __str__(self) -> str:
         return self.filename
-
-    @property
-    def object_key(self) -> str:
-        """Bucket key of the object.
-
-        Flat, exactly like the legacy app: the key *is* the UUID. Keeping the
-        layout identical means an existing MinIO bucket can be copied into any
-        other S3-compatible store without rewriting a single row.
-        """
-        return object_key(self.object_id)
-
-    def new_object_id(self) -> uuid.UUID:
-        """Allocate the object id before the object is written to the bucket."""
-        if self.object_id is None:
-            self.object_id = uuid.uuid4()
-        return self.object_id

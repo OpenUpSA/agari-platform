@@ -253,9 +253,9 @@ def test_a_non_member_sees_no_unpublished_submission(
     base = f"/projects/{public_project.pk}"
     authenticate(plain_user)
 
-    listed = api.get(f"{base}/submissions2").json()["submissions"]
+    listed = api.get(f"{base}/submissions").json()["submissions"]
     assert str(hidden.pk) not in {row["id"] for row in listed}
-    assert api.get(f"{base}/submissions2/{hidden.pk}").status_code == 404
+    assert api.get(f"{base}/submissions/{hidden.pk}").status_code == 404
     isolates = api.get(f"{base}/submissions/{hidden.pk}/isolates")
     assert isolates.status_code != 200 or isolates.json()["isolates"] == []
     pk = hidden.isolates.get().pk
@@ -285,47 +285,103 @@ def test_project_members_still_see_unpublished_work(api, authenticate, project_a
     base = f"/projects/{project.pk}"
     authenticate(project_admin)
 
-    listed = api.get(f"{base}/submissions2").json()["submissions"]
+    listed = api.get(f"{base}/submissions").json()["submissions"]
     assert str(validated.pk) in {row["id"] for row in listed}
-    assert api.get(f"{base}/submissions2/{validated.pk}").status_code == 200
+    assert api.get(f"{base}/submissions/{validated.pk}").status_code == 200
     assert len(api.get(f"{base}/submissions/{validated.pk}/isolates").json()["isolates"]) == 1
 
 
-def _doc(project: Project, status: str) -> dict[str, Any]:
-    return {"project_id": str(project.pk), "visibility": project.privacy, "status": status}
+def _doc(submission: Submission, status: str | None = None) -> dict[str, Any]:
+    """A search document of ``submission``, as the index would hold it.
+
+    ``visibility`` is deliberately wrong: the filter must not read it.
+    """
+    return {
+        "project_id": str(submission.project_id),
+        "submission_id": str(submission.pk),
+        "visibility": "public",
+        "status": status or submission.status,
+    }
 
 
 def test_search_admits_only_published_documents_to_outsiders(
     plain_user, organisation, pathogen, project
 ):
-    public = _project(organisation, pathogen, "Open", Privacy.PUBLIC)
-    semi = _project(organisation, pathogen, "Semi", Privacy.SEMI_PRIVATE)
+    public = _submission(
+        _project(organisation, pathogen, "Open", Privacy.PUBLIC), SubmissionStatus.PUBLISHED
+    )
+    public_draft = _submission(public.project, SubmissionStatus.VALIDATED)
+    semi = _submission(
+        _project(organisation, pathogen, "Semi", Privacy.SEMI_PRIVATE), SubmissionStatus.PUBLISHED
+    )
+    semi_draft = _submission(semi.project, SubmissionStatus.VALIDATED)
+    private = _submission(project, SubmissionStatus.PUBLISHED)
     rule = access_filter(plain_user)
     counts = access_filter(plain_user, rows=False)
 
-    assert _matches(rule, _doc(public, "published"))
-    assert not _matches(rule, _doc(semi, "published")), "semi-private rows: members only"
-    assert _matches(counts, _doc(semi, "published")), "but they count in aggregations"
-    assert not _matches(counts, _doc(semi, "validated"))
-    assert not _matches(rule, _doc(public, "validated"))
-    assert not _matches(rule, _doc(semi, "error"))
-    assert not _matches(rule, _doc(project, "published"))
+    assert _matches(rule, _doc(public))
+    assert not _matches(rule, _doc(semi)), "semi-private rows: members only"
+    assert _matches(counts, _doc(semi)), "but they count in aggregations"
+    assert not _matches(counts, _doc(semi_draft))
+    assert not _matches(rule, _doc(public_draft))
+    assert not _matches(rule, _doc(public, "error")), "a row left out of a publish"
+    assert not _matches(rule, _doc(private))
+    # The index is not trusted: a draft whose document still says "published"
+    # (an unpublish the index has not caught up with) stays hidden.
+    assert not _matches(rule, _doc(public_draft, "published"))
 
 
 def test_search_admits_unpublished_documents_to_the_people_who_run_the_project(
     project_admin, org_owner, organisation, pathogen, project, user_factory
 ):
     public = _project(organisation, pathogen, "Open", Privacy.PUBLIC)
+    draft = _submission(project, SubmissionStatus.VALIDATED)
+    published = _submission(project, SubmissionStatus.PUBLISHED)
+    elsewhere = _submission(public, SubmissionStatus.VALIDATED)
     viewer = user_factory("org-viewer@example.org")
     add_org_member(organisation, viewer, OrgRole.VIEWER)
 
     for runner in (project_admin, org_owner):
-        assert _matches(access_filter(runner), _doc(project, "validated"))
+        assert _matches(access_filter(runner), _doc(draft))
     # An org viewer reads the organisation's published data, not its drafts.
-    assert _matches(access_filter(viewer), _doc(project, "published"))
-    assert not _matches(access_filter(viewer), _doc(project, "validated"))
+    assert _matches(access_filter(viewer), _doc(published))
+    assert not _matches(access_filter(viewer), _doc(draft))
     # A project admin elsewhere gains nothing on another project's drafts.
-    assert not _matches(access_filter(project_admin), _doc(public, "validated"))
+    assert not _matches(access_filter(project_admin), _doc(elsewhere))
+
+
+def test_search_follows_the_database_not_the_index(
+    plain_user, project_admin, organisation, pathogen, project
+):
+    """Unpublish, privacy and deletion take effect on the next query, whatever
+    the index still says."""
+    open_project = _project(organisation, pathogen, "Open", Privacy.PUBLIC)
+    submission = _submission(open_project, SubmissionStatus.PUBLISHED)
+    stale = _doc(submission)  # what the index holds until a sync lands
+    assert _matches(access_filter(plain_user), stale)
+
+    Submission.objects.filter(pk=submission.pk).update(status=SubmissionStatus.VALIDATED)
+    assert not _matches(access_filter(plain_user), stale), "unpublished"
+
+    Submission.objects.filter(pk=submission.pk).update(status=SubmissionStatus.PUBLISHED)
+    Project.objects.filter(pk=open_project.pk).update(privacy=Privacy.PRIVATE)
+    assert not _matches(access_filter(plain_user), stale), "made private"
+
+    Project.objects.filter(pk=open_project.pk).update(privacy=Privacy.PUBLIC)
+    open_project.refresh_from_db()
+    open_project.delete()
+    assert not _matches(access_filter(plain_user), stale), "project soft-deleted"
+
+    draft = _submission(project, SubmissionStatus.VALIDATED)
+    assert _matches(access_filter(project_admin), _doc(draft))
+    project.delete()
+    assert not _matches(access_filter(project_admin), _doc(draft)), "admin of a deleted project"
+
+    other = _project(organisation, pathogen, "Other", Privacy.PUBLIC)
+    gone = _doc(_submission(other, SubmissionStatus.PUBLISHED))
+    assert _matches(access_filter(plain_user), gone)
+    Submission.objects.filter(pk=gone["submission_id"]).delete()
+    assert not _matches(access_filter(plain_user), gone), "submission deleted"
 
 
 # ---------------------------------------------------------------------------

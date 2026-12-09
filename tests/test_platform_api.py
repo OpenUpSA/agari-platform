@@ -70,7 +70,7 @@ def submission(api, authenticate, project, project_admin):
 
     authenticate(project_admin)
     response = api.post(
-        f"/projects/{project.pk}/submissions2",
+        f"/projects/{project.pk}/submissions",
         {"submission_name": "Batch 1", "user_id": str(project_admin.pk)},
     )
     assert response.status_code == 201, response.data
@@ -1887,7 +1887,7 @@ def test_a_public_project_is_readable_by_any_authenticated_user(
     )
     authenticate(plain_user)
 
-    response = api.get(f"/projects/{project.pk}/submissions2")
+    response = api.get(f"/projects/{project.pk}/submissions")
 
     assert response.status_code == 200
 

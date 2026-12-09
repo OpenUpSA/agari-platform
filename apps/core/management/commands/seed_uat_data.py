@@ -50,7 +50,9 @@ from apps.organisations.models import Organisation
 from apps.organisations.services import add_org_member
 from apps.pathogens.system_seed import PACKAGED_SCHEMAS_DIR, PATHOGENS, load_pathogens
 from apps.projects.models import Project, ProjectMembership
-from apps.search.tasks import index_isolates_now
+from apps.search.backend import get_backend
+from apps.search.sync import PROJECT, sync
+from apps.search.sync import enabled as search_enabled
 from apps.storage import s3
 from apps.submissions.models import Isolate, Submission, SubmissionFile
 
@@ -206,7 +208,7 @@ LINEAGE_FIELD: dict[str, str] = {
 #: A field the schema doesn't define is dropped (all seven schemas are
 #: ``additionalProperties: false``), and an enum miss falls back to the row's
 #: enum pick — a fixture value must never make a row invalid.
-FIXTURE_FIELDS: dict[str, dict[str, Any]] = {
+FIXTURE_FIELDS: dict[str, dict[str, str | tuple[str, ...]]] = {
     "cholera": {
         "study_id": "UAT-STUDY",
         "specimen_source_material_category": "Human Clinical Specimen",
@@ -436,7 +438,7 @@ class Command(BaseCommand):
             projects = self._seed_projects(pathogens, orgs, users)
             isolate_ids = self._seed_submissions(projects, users)
 
-        self._index_search(isolate_ids)
+        self._index_search(list(projects.values()))
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -737,9 +739,7 @@ class Command(BaseCommand):
 
         for field, raw in FIXTURE_FIELDS.get(stem, {}).items():
             value = raw[(n - 1) % len(raw)] if isinstance(raw, tuple) else raw
-            if isinstance(value, str):
-                value = value.format(isolate_id=isolate_id)
-            put(field, value)
+            put(field, value.format(isolate_id=isolate_id))
 
         collectors = COLLECTORS.get(stem)
         if collectors and (not closed or "sample_collected_by" in properties):
@@ -805,15 +805,8 @@ class Command(BaseCommand):
         user_ids = [str(u.pk) for u in users]
 
         # Search documents first — no FK cascade reaches Elasticsearch.
-        if settings.ELASTICSEARCH_URL and sub_ids:
-            from elasticsearch import Elasticsearch
-
-            es = Elasticsearch(settings.ELASTICSEARCH_URL)
-            es.delete_by_query(
-                index=settings.ELASTICSEARCH_INDEX,
-                body={"query": {"terms": {"submission_id": sub_ids}}},
-                refresh=True,
-            )
+        if search_enabled() and sub_ids:
+            get_backend().delete_by_query({"terms": {"submission_id": sub_ids}})
 
         n_activity = ActivityLog.objects.filter(
             resource_id__in=[*sub_ids, *proj_ids, *org_ids, *user_ids]
@@ -838,7 +831,7 @@ class Command(BaseCommand):
             )
         )
 
-    def _index_search(self, isolate_ids: list[Any]) -> None:
+    def _index_search(self, projects: list[Project]) -> None:
         """Push fixtures into Elasticsearch — only when it's configured.
 
         Test settings leave ``ELASTICSEARCH_URL`` empty (the suite asserts
@@ -849,8 +842,11 @@ class Command(BaseCommand):
         if not settings.ELASTICSEARCH_URL:
             self.stdout.write("  (ELASTICSEARCH_URL empty — skipped search indexing)")
             return
-        indexed = index_isolates_now(isolate_ids)
-        self.stdout.write(f"  search: indexed {indexed} isolates")
+        failed = [project.name for project in projects if not sync(PROJECT, project.pk)]
+        if failed:
+            self.stdout.write(self.style.WARNING(f"  search: sync failed for {', '.join(failed)}"))
+        else:
+            self.stdout.write(f"  search: synced {len(projects)} projects")
 
 
 def _fasta_bytes(isolate_id: str) -> bytes:

@@ -1,28 +1,26 @@
 """FASTA parsing and per-isolate sequence extraction.
 
-Replaces ``check_for_sequence_data`` / ``save_sequence_data`` and the BioPython
-``SeqIO`` loop they used. BioPython was pulled in for exactly two things: reading
-records out of a FASTA file, and splitting a header into an id and a description.
-Both are a dozen lines of standard library code, and doing it here removes a
-heavy dependency (and the Biopython version pin that came with it).
+Parsing is Biopython's ``SimpleFastaParser`` — the fast path under ``SeqIO``.
+It is fed a file handle, so a FASTA file is read once, front to back, however
+many isolates point into it, and only the record being looked at is held in
+memory.
 
-Header matching is copied from the legacy loop, including its fallbacks:
-``record.id == header``, the full description, or a description that starts with
-the header followed by a space or a tab.
+Header matching is copied from the legacy loop, including its fallbacks: an
+isolate's ``fasta_header_name`` matches a record when it equals the record id
+(the first word of the header line), the full header line, or the start of the
+header line followed by a space or a tab. When several records match, the first
+one in the file wins, as it did when the legacy loop broke out early.
 """
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from typing import TextIO
 
-logger = logging.getLogger(__name__)
+from Bio.SeqIO.FastaIO import SimpleFastaParser
 
-__all__ = ["FastaError", "FastaRecord", "extract_sequence", "find_record", "parse_fasta", "render"]
-
-
-class FastaError(ValueError):
-    """The file is not valid FASTA (or the record is missing/empty)."""
+__all__ = ["FastaRecord", "find_record", "iter_records", "match_keys"]
 
 
 @dataclass(frozen=True)
@@ -38,65 +36,40 @@ class FastaRecord:
         return f">{self.description}\n{self.sequence}"
 
 
-def parse_fasta(content: str) -> list[FastaRecord]:
-    """Parse FASTA text. Whitespace inside a sequence is ignored."""
-    records: list[FastaRecord] = []
-    header: str | None = None
-    chunks: list[str] = []
+def iter_records(handle: TextIO) -> Iterator[FastaRecord]:
+    """Stream the records of an open FASTA text handle.
 
-    def flush() -> None:
-        if header is None:
-            return
-        sequence = "".join(chunks)
-        records.append(
-            FastaRecord(
-                id=header.split()[0] if header.split() else header,
-                description=header,
-                sequence=sequence,
-            )
+    Whitespace inside a sequence is dropped. Text before the first header is
+    skipped, as ``SeqIO`` skipped it.
+    """
+    for title, sequence in SimpleFastaParser(handle):
+        description = title.strip()
+        words = description.split()
+        yield FastaRecord(
+            id=words[0] if words else description,
+            description=description,
+            sequence="".join(sequence.split()),
         )
 
-    for line in content.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if line.startswith(">"):
-            flush()
-            header = line[1:].strip()
-            chunks = []
-        elif line.strip():
-            if header is None:
-                raise FastaError("Invalid FASTA format: sequence data before the first header")
-            chunks.append("".join(line.split()))
-    flush()
 
-    if not records:
-        raise FastaError("Invalid FASTA format: no sequence records found")
-    return records
+def match_keys(record: FastaRecord) -> set[str]:
+    """Every ``fasta_header_name`` that selects ``record``.
+
+    The id, the whole header line, and each prefix of the header line that is
+    followed by a space or a tab. Looking a header up in this set is the legacy
+    test turned around, so one pass serves any number of isolates.
+    """
+    description = record.description
+    keys = {record.id, description}
+    for position, char in enumerate(description):
+        if char in " \t":
+            keys.add(description[:position])
+    return keys
 
 
-def find_record(content: str, header: str) -> FastaRecord | None:
-    """Find the record whose header matches ``header``, legacy-style."""
-    for record in parse_fasta(content):
-        if (
-            record.id == header
-            or record.description == header
-            or record.description.startswith(header + " ")
-            or record.description.startswith(header + "\t")
-        ):
+def find_record(records: Iterable[FastaRecord], header: str) -> FastaRecord | None:
+    """The first record ``header`` selects, legacy-style."""
+    for record in records:
+        if header in match_keys(record):
             return record
     return None
-
-
-def extract_sequence(
-    content: str, header: str, *, isolate_id: str = "", file_name: str = ""
-) -> str:
-    """Return the FASTA text for one record, or raise :class:`FastaError`."""
-    record = find_record(content, header)
-    if record is None:
-        where = f" in {file_name}" if file_name else ""
-        raise FastaError(f"Header '{header}' not found{where} for isolate '{isolate_id}'")
-    if not record.sequence:
-        raise FastaError(f"Empty sequence found for header: {header}")
-    return record.render()
-
-
-def render(record: FastaRecord) -> str:
-    return record.render()

@@ -21,7 +21,7 @@ from pathlib import Path
 
 from django.core.management.base import CommandError
 
-from .models import Pathogen, Schema
+from .models import Pathogen, Schema, with_column_order
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +84,7 @@ def load_pathogens(
 
         tombstone = Pathogen.all_objects.filter(name=name).first()
         if tombstone is not None and tombstone.deleted_at is not None:
-            raise CommandError(
-                f"pathogen {name!r} is soft-deleted; restore it before seeding"
-            )
+            raise CommandError(f"pathogen {name!r} is soft-deleted; restore it before seeding")
 
         pathogen, created = Pathogen.objects.get_or_create(
             name=name,
@@ -98,6 +96,10 @@ def load_pathogens(
         if created and out is not None:
             out(f"  pathogen: {name}")
 
+        # Compare with the column order included: the stored copy carries it,
+        # and a stored copy without it (saved before the key existed) has lost
+        # its order in jsonb, so it is re-saved from the file.
+        document = with_column_order(document)
         schema = _current_schema(pathogen, stem)
         if schema is None:
             schema = Schema.objects.create(
@@ -125,17 +127,9 @@ def _current_schema(pathogen: Pathogen, stem: str) -> Schema | None:
     """The live schema to compare/update: what the pathogen points at when it
     is still current, else the newest live row for this stem."""
     current = pathogen.schema
-    if (
-        current is not None
-        and current.name == stem
-        and current.deleted_at is None
-    ):
+    if current is not None and current.name == stem and current.deleted_at is None:
         return current
-    return (
-        Schema.objects.filter(pathogen=pathogen, name=stem)
-        .order_by("-version")
-        .first()
-    )
+    return Schema.objects.filter(pathogen=pathogen, name=stem).order_by("-version").first()
 
 
 def ensure_search_index() -> bool:

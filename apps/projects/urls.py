@@ -8,8 +8,7 @@ Mounted at ``/projects/`` to match the legacy API surface:
 * ``/<project_id>/users``                   list, add/update
 * ``/<project_id>/users/<user_id>``         remove
 * ``/<project_id>/members/<user_id>``       retrieve (additive)
-* ``/<project_id>/submissions2...``         see ``apps.submissions.urls``
-* ``/<project_id>/files2/<file_id>``        see ``apps.submissions.urls``
+* ``/<project_id>/submissions...``          see ``apps.submissions.urls``
 
 The submission routes live in ``apps.submissions.urls`` and are included from
 ``config/urls.py`` under the same ``/projects/`` prefix, exactly as the legacy

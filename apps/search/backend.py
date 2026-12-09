@@ -44,38 +44,31 @@ class SearchBackend(Protocol):
 
     def index_isolates(self, documents: Sequence[dict[str, Any]]) -> bool: ...
 
-    def delete_submission(self, submission_id) -> bool: ...
+    def delete_by_query(self, query: dict[str, Any]) -> bool: ...
 
-    def delete_isolates(self, isolate_ids: Iterable) -> bool: ...
+    def delete_documents(self, document_ids: Iterable) -> bool: ...
 
-    def update_project_visibility(self, project_id, visibility: str) -> bool: ...
+    def iter_documents(
+        self, batch_size: int = 1000, *, fields: Sequence[str] | None = None
+    ) -> Iterator[tuple[str, dict[str, Any]]]: ...
+
+    def fetch_documents(self, document_ids: Sequence[str]) -> dict[str, dict[str, Any]]: ...
 
     def search(self, body: dict[str, Any]) -> dict[str, Any]: ...
 
     def ensure_index(self) -> bool: ...
 
-    def reindex(self, documents: Sequence[dict[str, Any]], *, recreate: bool) -> bool: ...
-
     def require_available(self) -> None: ...
 
 
-def _iso(value):
-    """Serialise dates/UUIDs/Decimals the way the API does."""
-    from apps.core.renderers import AgariJSONEncoder
-
-    return AgariJSONEncoder().default(value)
-
-
-def isolate_document(isolate, project=None, pathogen=None) -> dict[str, Any]:
+def isolate_document(isolate) -> dict[str, Any]:
     """Build the search document for one isolate.
 
-    Accepts an ``Isolate`` instance; the project and pathogen annotations are
-    read through ``isolate.submission.project`` when not supplied, so callers can
-    pass pre-fetched objects to avoid a query per row.
+    The project and pathogen are read through ``isolate.submission.project``;
+    callers ``select_related`` them to avoid a query per row.
     """
-    submission = isolate.submission
-    project = project or submission.project
-    pathogen = pathogen if pathogen is not None else project.pathogen
+    project = isolate.submission.project
+    pathogen = project.pathogen
 
     document: dict[str, Any] = {
         "id": str(isolate.pk),
@@ -89,23 +82,14 @@ def isolate_document(isolate, project=None, pathogen=None) -> dict[str, Any]:
         "created_at": isolate.created_at,
         "updated_at": isolate.updated_at,
         "deleted_at": isolate.deleted_at,
-        "project_id": str(project.pk) if project else None,
-        "project_name": project.name if project else None,
-        "visibility": project.privacy if project else None,
+        "project_id": str(project.pk),
+        "project_name": project.name,
+        "visibility": project.privacy,
         "pathogen_id": str(pathogen.pk) if pathogen else None,
         "pathogen_name": pathogen.name if pathogen else None,
     }
 
-    isolate_data = isolate.isolate_data or {}
-    if isinstance(isolate_data, str):  # legacy rows stored JSON text
-        import json
-
-        try:
-            isolate_data = json.loads(isolate_data)
-        except ValueError:
-            logger.warning("Isolate %s has unparsable isolate_data", isolate.pk)
-            isolate_data = {}
-    for key, value in (isolate_data or {}).items():
+    for key, value in (isolate.isolate_data or {}).items():
         document.setdefault(key, value)
 
     return {key: value for key, value in document.items() if key is not None}
@@ -150,15 +134,6 @@ class ElasticsearchBackend:
     def available(self) -> bool:
         return bool(settings.ELASTICSEARCH_URL) and self.client is not None
 
-    def ping(self) -> bool:
-        if not settings.ELASTICSEARCH_URL:
-            return False
-        try:
-            return bool(self.client.ping())
-        except Exception as exc:  # pragma: no cover - network dependent
-            logger.warning("Elasticsearch ping failed: %s", exc)
-            return False
-
     def _require(self):
         if not self.available:
             raise SearchUnavailable("ELASTICSEARCH_URL is not configured")
@@ -174,10 +149,20 @@ class ElasticsearchBackend:
         self._require()
 
     @staticmethod
-    def _ok(response) -> bool:
+    def _body(response) -> dict[str, Any]:
+        """The JSON body of a client response.
+
+        The client returns an ``ObjectApiResponse``, which is not a ``dict``:
+        checking ``isinstance(response, dict)`` silently skipped every bulk
+        error check.
+        """
+        return getattr(response, "body", response)
+
+    def _ok(self, response) -> bool:
         """A bulk response reports per-item errors in the body, not by status."""
-        if isinstance(response, dict) and response.get("errors"):
-            logger.error("Bulk indexing reported errors: %s", response.get("items", [])[:3])
+        body = self._body(response)
+        if body.get("errors"):
+            logger.error("Bulk indexing reported errors: %s", body.get("items", [])[:3])
             return False
         return True
 
@@ -189,13 +174,7 @@ class ElasticsearchBackend:
         client = self._require()
         operations: list[dict[str, Any]] = []
         for document in documents:
-            doc_id = document.get("id")
-            action = (
-                {"index": {"_index": self.index, "_id": doc_id}}
-                if doc_id
-                else {"index": {"_index": self.index}}
-            )
-            operations.append(action)
+            operations.append({"index": {"_index": self.index, "_id": document["id"]}})
             operations.append(document)
         try:
             response = client.bulk(operations=operations, refresh=True)
@@ -204,68 +183,40 @@ class ElasticsearchBackend:
             return False
         return self._ok(response)
 
-    def delete_submission(self, submission_id) -> bool:
-        return self._delete_by_term("submission_id", str(submission_id))
-
-    def delete_isolates(self, isolate_ids: Iterable) -> bool:
-        ids = [str(isolate_id) for isolate_id in isolate_ids]
-        if not ids:
-            return True
+    def delete_by_query(self, query: dict[str, Any]) -> bool:
+        """Delete every document ``query`` matches; ``False`` when refused."""
         client = self._require()
         try:
-            response = client.delete_by_query(
-                index=self.index,
-                query={"terms": {"id": ids}},
-                refresh=True,
-                conflicts="proceed",
-            )
+            client.delete_by_query(index=self.index, query=query, refresh=True, conflicts="proceed")
         except Exception as exc:
-            logger.error("Deleting isolates %s from the index failed: %s", ids, exc)
-            return False
-        return bool(response.get("deleted", 0) >= 0)
-
-    def _delete_by_term(self, field: str, value: str) -> bool:
-        client = self._require()
-        try:
-            client.delete_by_query(
-                index=self.index,
-                query={"term": {field: value}},
-                refresh=True,
-                conflicts="proceed",
-            )
-        except Exception as exc:
-            logger.error("Delete by %s=%s from the index failed: %s", field, value, exc)
+            logger.error("Delete by query %s failed: %s", query, exc)
             return False
         return True
 
-    def update_project_visibility(self, project_id, visibility: str) -> bool:
-        """Re-stamp ``visibility`` on every document of a project.
-
-        A no-op if the project has never been indexed (``updated`` == 0), which
-        is the normal case for a project with no validated isolates.
-        """
+    def delete_documents(self, document_ids: Iterable) -> bool:
+        """Delete documents by ``_id``, one bulk request."""
+        ids = [str(document_id) for document_id in document_ids]
+        if not ids:
+            return True
         client = self._require()
+        operations = [{"delete": {"_index": self.index, "_id": doc_id}} for doc_id in ids]
         try:
-            response = client.update_by_query(
-                index=self.index,
-                query={"term": {"project_id": str(project_id)}},
-                script={
-                    "source": "ctx._source.visibility = params.visibility",
-                    "lang": "painless",
-                    "params": {"visibility": visibility},
-                },
-                refresh=True,
-                conflicts="proceed",
-            )
+            response = client.bulk(operations=operations, refresh=True)
         except Exception as exc:
-            logger.error("Updating visibility for project %s failed: %s", project_id, exc)
+            logger.error("Bulk delete of %s documents failed: %s", len(ids), exc)
             return False
-        logger.info(
-            "Updated visibility for project %s to %r on %s documents",
-            project_id,
-            visibility,
-            response.get("updated", 0),
-        )
+        # Deleting a document that is already gone is reported as an item
+        # error (404), which is the outcome we wanted.
+        body = self._body(response)
+        if body.get("errors"):
+            failed = [
+                item
+                for item in body.get("items", [])
+                if item.get("delete", {}).get("status") not in (200, 404)
+            ]
+            if failed:
+                logger.error("Bulk delete reported errors: %s", failed[:3])
+                return False
         return True
 
     # -- reads ------------------------------------------------------------
@@ -286,6 +237,56 @@ class ElasticsearchBackend:
         # parsed body — nested values are already plain dicts/lists.
         return dict(response)
 
+    def fetch_documents(self, document_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """``{_id: _source}`` for those of ``document_ids`` the index holds."""
+        ids = [str(document_id) for document_id in document_ids]
+        if not ids:
+            return {}
+        client = self._require()
+        try:
+            response = client.search(
+                index=self.index, query={"ids": {"values": ids}}, size=len(ids)
+            )
+        except Exception as exc:
+            raise SearchUnavailable(f"Reading the index failed: {exc}") from exc
+        return {
+            str(hit["_id"]): hit.get("_source") or {}
+            for hit in response.get("hits", {}).get("hits", [])
+        }
+
+    def iter_documents(
+        self, batch_size: int = 1000, *, fields: Sequence[str] | None = None
+    ) -> Iterator[tuple[str, dict[str, Any]]]:
+        """Every document in the index, as ``(_id, _source)``, in ``id`` order.
+
+        ``fields`` limits ``_source`` to those fields. Pages with
+        ``search_after`` on the ``id`` keyword, so no scroll context is held
+        open. Raises :class:`SearchUnavailable` when a page fails.
+        """
+        client = self._require()
+        after: list[Any] | None = None
+        while True:
+            kwargs: dict[str, Any] = {
+                "index": self.index,
+                "query": {"match_all": {}},
+                "sort": [{"id": "asc"}],
+                "size": batch_size,
+            }
+            if fields is not None:
+                kwargs["source_includes"] = list(fields)
+            if after is not None:
+                kwargs["search_after"] = after
+            try:
+                response = client.search(**kwargs)
+            except Exception as exc:
+                raise SearchUnavailable(f"Reading the index failed: {exc}") from exc
+            hits = response.get("hits", {}).get("hits", [])
+            for hit in hits:
+                yield str(hit["_id"]), hit.get("_source") or {}
+            if len(hits) < batch_size:
+                return
+            after = hits[-1]["sort"]
+
     def ensure_index(self) -> bool:
         """Create the index when it is missing, best-effort.
 
@@ -304,23 +305,6 @@ class ElasticsearchBackend:
             logger.warning("Could not ensure index %s exists: %s", self.index, exc)
             return False
         return True
-
-    def reindex(self, documents: Sequence[dict[str, Any]], *, recreate: bool = False) -> bool:
-        """Rebuild the index from the database.
-
-        ``recreate=True`` deletes and recreates the index first: the legacy
-        reindex script did the same, and the index has no mapping to preserve
-        (documents are dynamic).
-        """
-        client = self._require()
-        if recreate:
-            try:
-                client.indices.delete(index=self.index, ignore_unavailable=True)
-                client.indices.create(index=self.index)
-            except Exception as exc:
-                logger.error("Recreating index %s failed: %s", self.index, exc)
-                return False
-        return self.index_isolates(documents)
 
 
 def get_backend() -> SearchBackend:

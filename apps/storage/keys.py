@@ -22,19 +22,12 @@ def object_key(object_id: UUID | str | None) -> str:
 
 
 def object_key_is_valid(key: str | None) -> bool:
-    """Guard for keys that arrive from a client rather than from the database.
+    """Guard for keys that arrive from the bucket rather than from the database.
 
-    Keys are UUIDs; anything with a path separator, a ``..`` segment or a NUL
-    byte is rejected so a crafted key cannot escape the bucket prefix.
+    Only the canonical UUID text :func:`object_key` writes is accepted, which
+    also rules out path separators, ``..`` segments and NUL bytes.
     """
-    if not key or len(key) > 255:
-        return False
-    if any(char in key for char in ("/", "\\", "\x00")):
-        return False
-    if ".." in key:
-        return False
     try:
-        UUID(key)
-    except (TypeError, ValueError):
+        return str(UUID(key)) == key
+    except (TypeError, ValueError, AttributeError):
         return False
-    return True

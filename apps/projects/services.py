@@ -12,7 +12,7 @@ import logging
 from django.db import transaction
 
 from apps.accounts.models import User
-from apps.core.enums import ProjectRole, Role
+from apps.core.enums import ProjectRole
 
 from .models import Project, ProjectMembership
 
@@ -20,14 +20,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "add_project_member",
-    "project_role_identifier",
 ]
-
-
-def project_role_identifier(role: str | None) -> str | None:
-    """Map a stored membership role to the legacy role identifier."""
-    identifier = Role.from_project_role(role) if role else None
-    return str(identifier) if identifier else None
 
 
 @transaction.atomic

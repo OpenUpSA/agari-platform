@@ -23,11 +23,16 @@ AGARI_PUBLIC_DOCS = False
 # default here on purpose: the suite asserts the legacy contract, and the default
 # is what the chart ships. ``tests/test_settings_contract.py`` pins the value.
 
+# SQLite by default, so the suite needs no services. CI sets
+# AGARI_TEST_DATABASE_URL to a Postgres server, because production runs
+# Postgres and the two differ (JSON lookups, locking, constraint timing).
+_test_database_url = os.environ.get("AGARI_TEST_DATABASE_URL", "")
 DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
-    }
+    "default": (
+        env.db_url_config(_test_database_url)  # noqa: F405
+        if _test_database_url
+        else {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}
+    )
 }
 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

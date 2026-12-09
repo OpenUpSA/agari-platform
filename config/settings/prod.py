@@ -40,9 +40,3 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL  # noqa: F405
 STORAGES["staticfiles"] = {  # noqa: F405
     "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
 }
-
-# --- Object storage ---------------------------------------------------------
-# Access keys are never read from disk in production; they come from the
-# environment (Kubernetes secrets).
-AWS_S3_ACCESS_KEY_ID = env("OBJECT_STORAGE_ACCESS_KEY")
-AWS_S3_SECRET_ACCESS_KEY = env("OBJECT_STORAGE_SECRET_KEY")

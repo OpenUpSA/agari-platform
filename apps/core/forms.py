@@ -15,7 +15,6 @@ from __future__ import annotations
 import re
 
 from django import forms
-from django.contrib.auth.models import Group
 from django.utils.translation import gettext_lazy as _
 from unfold.widgets import UnfoldAdminTextInputWidget
 
@@ -41,32 +40,26 @@ class CustomRoleForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        # The admin keeps some of these fields out of the form entirely
-        # (``readonly_fields``), so every one of them is optional here.
-        if scope := self.fields.get("scope"):
-            scope.choices = [(str(Scope.GLOBAL), _("Global"))]
-            scope.initial = str(Scope.GLOBAL)
-            scope.disabled = True
-            scope.help_text = _(
-                "Custom roles are global. Organisation and project roles come from memberships."
-            )
-        if name := self.fields.get("name"):
-            name.widget = UnfoldAdminTextInputWidget()
-        if description := self.fields.get("description"):
-            description.widget = forms.Textarea(attrs={"rows": 2})
+        scope = self.fields["scope"]
+        scope.choices = [(str(Scope.GLOBAL), _("Global"))]
+        scope.initial = str(Scope.GLOBAL)
+        scope.disabled = True
+        scope.help_text = _(
+            "Custom roles are global. Organisation and project roles come from memberships."
+        )
+        self.fields["name"].widget = UnfoldAdminTextInputWidget()
+        self.fields["description"].widget = forms.Textarea(attrs={"rows": 2})
+        # The admin shows ``key`` only when adding: once saved it is read-only,
+        # since every group and membership points at it.
         if key := self.fields.get("key"):
             key.widget = UnfoldAdminTextInputWidget()
             key.help_text = _(
                 "Lower-case identifier, e.g. data-steward. Used in API payloads and as the group name."
             )
-            # Editing a key would silently change what every existing grant points at.
-            if self.instance.pk:
-                key.disabled = True
-        if self.instance.pk and self.instance.key in ROLE_CATALOGUE:
+        if self.instance.key in ROLE_CATALOGUE:
             # Catalogue roles are code-owned: sync_roles() rewrites these fields.
             for field in ("name", "description"):
-                if field in self.fields:
-                    self.fields[field].disabled = True
+                self.fields[field].disabled = True
 
     def clean_key(self) -> str:
         key = (self.cleaned_data.get("key") or "").strip().lower()
@@ -82,13 +75,10 @@ class CustomRoleForm(forms.ModelForm):
         role: RoleDefinition = super().save(commit=False)
         role.scope = str(Scope.GLOBAL)
         role.is_system = False
+        # The admin saves with ``commit=False`` and creates the role's group in
+        # ``save_model`` (``ensure_role_groups``).
         if commit:
             role.save()
-            # A global role *is* its group: this is how it gets assigned.
-            group, _ = Group.objects.get_or_create(name=role.key)
-            if role.group_id != group.pk:
-                role.group = group
-                role.save(update_fields=["group", "updated_at"])
         return role
 
 

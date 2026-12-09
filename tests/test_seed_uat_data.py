@@ -15,6 +15,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.utils import timezone
 
 from apps.core.enums import FileType, IsolateStatus, Privacy, ProjectRole, SubmissionStatus
 from apps.core.management.commands.seed_uat_data import (
@@ -333,3 +334,99 @@ def test_delete_unseeds_then_reseed_restores(schemas_dir):
     assert User.objects.filter(email__startswith="te-").count() == seeded_users
     assert Submission.objects.count() == seeded_subs
     assert Project.objects.count() == len(UAT_PROJECTS)
+
+
+def test_the_seed_indexes_every_project_when_search_is_configured(schemas_dir, search):
+    output = run("--schemas-dir", str(schemas_dir))
+
+    assert f"search: synced {len(UAT_PROJECTS)} projects" in output
+    indexed = set(search.documents)
+    assert indexed, "the seed must push its isolates into the index"
+    assert indexed <= {str(pk) for pk in Isolate.objects.values_list("pk", flat=True)}
+
+
+def test_the_seed_reports_a_project_the_index_refused(schemas_dir, search, monkeypatch):
+    monkeypatch.setattr("apps.core.management.commands.seed_uat_data.sync", lambda kind, key: False)
+
+    output = run("--schemas-dir", str(schemas_dir))
+
+    assert "search: sync failed for" in output
+
+
+def test_reseed_repairs_projects_memberships_isolates_and_files(schemas_dir):
+    run("--schemas-dir", str(schemas_dir))
+    project = Project.objects.get(name=next(iter(UAT_PROJECTS)))
+    original_privacy = project.privacy
+    membership = ProjectMembership.objects.filter(project=project).first()
+    original_role = membership.role
+    isolate = Isolate.objects.filter(submission__project=project).first()
+    original = (isolate.isolate_data, isolate.status)
+    fasta = SubmissionFile.objects.get(isolate=isolate)
+
+    # What the suite's own tests leave behind.
+    Project.objects.filter(pk=project.pk).update(
+        privacy=Privacy.PRIVATE if original_privacy != Privacy.PRIVATE else Privacy.PUBLIC
+    )
+    ProjectMembership.objects.filter(pk=membership.pk).update(
+        role=ProjectRole.VIEWER if original_role != ProjectRole.VIEWER else ProjectRole.ADMIN
+    )
+    Isolate.objects.filter(pk=isolate.pk).update(
+        isolate_data={"edited": True},
+        status=IsolateStatus.ERROR,
+        object_id=None,
+        deleted_at=timezone.now(),
+    )
+    SubmissionFile.objects.filter(pk=fasta.pk).update(isolate=None)
+
+    run("--schemas-dir", str(schemas_dir))
+
+    project.refresh_from_db()
+    membership.refresh_from_db()
+    isolate.refresh_from_db()
+    fasta.refresh_from_db()
+    assert project.privacy == original_privacy
+    assert membership.role == original_role
+    assert (isolate.isolate_data, isolate.status) == original
+    assert isolate.object_id is not None and isolate.deleted_at is None
+    assert (fasta.isolate_id, fasta.object_id) == (isolate.pk, isolate.object_id)
+
+
+def test_refuses_a_schemas_dir_that_is_not_a_directory(tmp_path):
+    with pytest.raises(CommandError, match="is not a directory"):
+        run("--schemas-dir", str(tmp_path / "missing"))
+
+
+def test_generated_rows_fill_every_kind_of_required_field():
+    from apps.core.management.commands.seed_uat_data import (
+        PATHOGENS,
+        Command,
+        _tsv_bytes,
+    )
+
+    stem = next(iter(PATHOGENS))
+    required = {
+        "count": {"type": "integer"},
+        "ratio": {"type": "number"},
+        "raw_fasta_file_name": {"type": "string"},
+        "metadata_file_name": {"type": "string"},
+        "sequenced_by": {"type": "string"},
+        "organism": {"type": "string"},
+        "free_text_note": {"type": "string"},
+        "received_date": {"type": "string"},
+        "specimen_source_material_category": {
+            "oneOf": [{"type": "string", "maxLength": 0}, {"enum": ["Soil", "Human stool"]}]
+        },
+    }
+    schema = {"type": "object", "properties": required, "required": list(required)}
+
+    row = Command._isolate_data(stem, "ISO-1", 2, schema)
+
+    assert row["count"] == 2 and row["ratio"] == 2.0
+    assert row["raw_fasta_file_name"] == "ISO-1.fasta"
+    assert row["metadata_file_name"] == "ISO-1.tsv"
+    assert row["sequenced_by"] == "UAT Sequencing Centre"
+    assert row["organism"] == PATHOGENS[stem][1]
+    assert row["free_text_note"] == "UAT free text note"
+    assert row["received_date"] == row["sample_collection_date"]
+    assert row["specimen_source_material_category"] == "Human stool"
+    assert _tsv_bytes([]) == b""

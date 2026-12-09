@@ -26,21 +26,12 @@ class TimeStampedModel(models.Model):
 
 
 class SoftDeleteQuerySet(models.QuerySet):
-    def alive(self) -> SoftDeleteQuerySet:
-        return self.filter(deleted_at__isnull=True)
-
-    def dead(self) -> SoftDeleteQuerySet:
-        return self.filter(deleted_at__isnull=False)
-
     def delete(self) -> tuple[int, dict[str, int]]:
         """Soft delete: never issues a SQL DELETE."""
         return self.update(deleted_at=timezone.now()), {}
 
     def hard_delete(self) -> tuple[int, dict[str, int]]:
         return super().delete()
-
-    def restore(self) -> int:
-        return self.update(deleted_at=None)
 
 
 class SoftDeleteManager(models.Manager.from_queryset(SoftDeleteQuerySet)):
@@ -74,10 +65,6 @@ class SoftDeleteModel(models.Model):
     def restore(self) -> None:
         self.deleted_at = None
         self.save(update_fields=["deleted_at"])
-
-    @property
-    def is_deleted(self) -> bool:
-        return self.deleted_at is not None
 
 
 class BaseModel(UUIDModel, TimeStampedModel, SoftDeleteModel):

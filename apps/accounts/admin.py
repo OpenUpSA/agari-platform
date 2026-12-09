@@ -51,6 +51,11 @@ class UserCreationForm(forms.ModelForm):
         model = User
         fields = ("email", "username", "name", "surname")
 
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        # Left blank, the username is the email address (see ``save``).
+        self.fields["username"].required = False
+
     def save(self, commit: bool = True) -> User:
         user = super().save(commit=False)
         user.email = user.email.lower()

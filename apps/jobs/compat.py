@@ -38,7 +38,6 @@ __all__ = [
     "job_summary",
     "job_type_for",
     "status_to_legacy",
-    "legacy_to_status",
 ]
 
 #: django-tasks status → legacy status.
@@ -49,28 +48,14 @@ LEGACY_STATUS: dict[str, str] = {
     "FAILED": "failed",
 }
 
-#: legacy status → django-tasks status.
-_TASK_STATUS: dict[str, str] = {value: key for key, value in LEGACY_STATUS.items()}
-
-#: Task paths are long; the legacy ``job_type`` was a short name.
-_TASK_NAMES: dict[str, str] = {
-    "apps.submissions.tasks.validate_sequences": "validate_sequences",
-    "apps.submissions.tasks.split_tsv": "split_tsv",
-    "apps.search.tasks.index_isolates": "index_isolates",
-    "apps.search.tasks.delete_submission_documents": "delete_submission_documents",
-    "apps.search.tasks.delete_isolate_documents": "delete_isolate_documents",
-    "apps.search.tasks.update_project_visibility": "update_project_visibility",
-}
+#: Task paths are long; the legacy ``job_type`` was a short name. Anything not
+#: listed is named by the last segment of its path.
+_TASK_NAMES: dict[str, str] = {"apps.search.sync.sync_task": "search_sync"}
 
 
 def status_to_legacy(status: str) -> str:
     """``SUCCESSFUL`` → ``done``; unknown values pass through unchanged."""
     return LEGACY_STATUS.get(str(status), str(status).lower())
-
-
-def legacy_to_status(status: str) -> str | None:
-    """``done`` → ``SUCCESSFUL``; ``None`` when the caller sent nonsense."""
-    return _TASK_STATUS.get(status)
 
 
 def job_type_for(task_path: str) -> str:

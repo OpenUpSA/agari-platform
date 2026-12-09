@@ -242,13 +242,18 @@ is a superuser without a role.
 | Task | How |
 | --- | --- |
 | Logs | stdout/stderr, one line per event, each line carrying `[request_id=…]`; the same id is echoed on the response as `X-Request-ID` |
-| Backups | `pg_dump` for Postgres **and** versioning/replication for the object-store bucket. Elasticsearch is derived data: rebuild it with `/search/reindex` |
-| Restore | restore Postgres + bucket, then reindex. Nothing else is stateful |
+| Backups | `pg_dump` for Postgres **and** versioning/replication for the object-store bucket. Elasticsearch is derived data: rebuild it with `manage.py reconcile_search` |
+| Restore | restore Postgres + bucket, then `manage.py reconcile_search`. Nothing else is stateful |
 | Scaling web | raise `web.replicaCount` (or enable `autoscaling`); sessions live in Postgres, JWT is stateless |
 | Scaling worker | raise `worker.replicaCount`; `django-tasks-db` claims tasks atomically, so replicas do not double-process |
 | Draining | `terminationGracePeriodSeconds` ≥ gunicorn `--graceful-timeout` (30 s) so in-flight uploads finish |
 | Upgrades | `helm upgrade` runs the migrate+sync_roles hook, then rolls the Deployments. Keep `migrations.backoffLimit` at 3: a failed migration blocks the release |
 | Admin JS/CSS wrong after a deploy | `python manage.py collectstatic --noinput` happens in the image; clear the CDN/ingress cache for `/static/` |
+| Submission stuck in "validating" | `manage.py recover_submissions` (the stack chart's maintenance CronJob runs it every 15 minutes): fails task rows whose worker died and re-queues the sequence check. Re-running a check only redoes isolates whose sequence is not stored yet |
+| Long sequence checks | `AGARI_SEQUENCE_TASK_BUDGET` (default 3600 s) caps one task; isolates not reached by then get a timeout error. Each FASTA file is downloaded to the worker's `/tmp` once and read once, so give the worker pod ephemeral storage for the largest upload |
+| Task table growth | `manage.py prune_db_task_results --queue-name '*' --min-age-days 30` (also in the maintenance CronJob) |
+| Search index drift | Every write syncs the submission or project it touched (submissions at commit time, projects on the `search` queue), retrying with backoff while Elasticsearch is down. `manage.py reconcile_search [--dry-run]` compares the whole index with the database, indexes missing and stale documents and deletes orphaned ones; the stack chart runs it nightly (`searchReconcile`). A "Search index drift" line in its log means a sync was missed. Access never depends on the index: the search filter reads publish state, privacy and membership from the database on every query |
+| Orphaned bucket objects | `manage.py storage_orphans` lists objects older than a day that no row refers to. It deletes nothing |
 
 ### Importing an existing `folio-db`
 
@@ -290,8 +295,8 @@ procedure. What has to happen, in order:
    with no group membership and no access to `/admin/`. Promote each one with
    `python manage.py bootstrap_admin --email <address>`, which is idempotent and
    adds `is_staff` + the `system-admin` group.
-8. **Elasticsearch is derived.** Rebuild it with `POST /search/reindex` after
-   the load instead of migrating the index.
+8. **Elasticsearch is derived.** Rebuild it with `manage.py reconcile_search`
+   after the load instead of migrating the index.
 9. **Object storage is untouched.** Keep the bucket and the keys; `object_id`
    values are those keys.
 

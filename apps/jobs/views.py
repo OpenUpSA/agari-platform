@@ -12,12 +12,14 @@ import logging
 from typing import Any
 
 from django.contrib.auth import get_user_model
+from django_tasks_db.models import DBTaskResult
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.drf import AgariPermissionMixin
+from apps.core.utils import parse_uuid
 from apps.organisations.models import Organisation
 from apps.projects.models import Project
 from apps.submissions.models import Isolate, Submission
@@ -33,39 +35,24 @@ __all__ = ["AdminJobDetailView", "AdminJobListView", "AdminStatsView"]
 JOB_STATUSES = ("pending", "in_progress", "done", "failed")
 
 
-def _task_results():
-    """The django-tasks result table, imported lazily so the app can boot
-    without a configured task backend (system checks, docs builds)."""
-    from django_tasks_db.models import DBTaskResult
-
-    return DBTaskResult
-
-
 class AdminStatsView(AgariPermissionMixin, APIView):
     """``GET /admin/stats``."""
 
     agari_permission = "system_admin_access"
 
     def get(self, request: Request) -> Response:
-        try:
-            counts = {
-                "total_projects": Project.objects.filter(deleted_at__isnull=True).count(),
-                "total_submissions": Submission.objects.count(),
-                "total_isolates": Isolate.objects.filter(deleted_at__isnull=True).count(),
-                # Additive: everything else the dashboard wants, so it does not
-                # have to make five calls.
-                "total_users": User.all_objects.filter(deleted_at__isnull=True).count(),
-                "total_organisations": Organisation.objects.filter(deleted_at__isnull=True).count(),
-                "total_pathogens": self._pathogen_count(),
-            }
-            counts["jobs"] = self._job_counts()
-            return Response(counts)
-        except Exception as exc:
-            logger.exception("Error retrieving admin stats")
-            return Response(
-                {"error": f"Statistics retrieval error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        counts = {
+            "total_projects": Project.objects.filter(deleted_at__isnull=True).count(),
+            "total_submissions": Submission.objects.count(),
+            "total_isolates": Isolate.objects.filter(deleted_at__isnull=True).count(),
+            # Additive: everything else the dashboard wants, so it does not
+            # have to make five calls.
+            "total_users": User.all_objects.filter(deleted_at__isnull=True).count(),
+            "total_organisations": Organisation.objects.filter(deleted_at__isnull=True).count(),
+            "total_pathogens": self._pathogen_count(),
+        }
+        counts["jobs"] = self._job_counts()
+        return Response(counts)
 
     @staticmethod
     def _pathogen_count() -> int:
@@ -78,10 +65,7 @@ class AdminStatsView(AgariPermissionMixin, APIView):
         from django.db.models import Count
 
         counts = dict.fromkeys(JOB_STATUSES, 0)
-        try:
-            rows = _task_results().objects.values("status").annotate(total=Count("status"))
-        except Exception:  # pragma: no cover - task table missing
-            return counts
+        rows = DBTaskResult.objects.values("status").annotate(total=Count("status"))
         for row in rows:
             counts[status_to_legacy(row["status"])] = row["total"]
         return counts
@@ -93,28 +77,21 @@ class AdminJobListView(AgariPermissionMixin, APIView):
     agari_permission = "system_admin_access"
 
     def get(self, request: Request) -> Response:
-        try:
-            results = _task_results().objects.all().order_by("-enqueued_at")
-            limit = request.GET.get("limit")
-            if limit:
-                try:
-                    results = results[: int(limit)]
-                except ValueError:
-                    return Response(
-                        {"error": "limit must be an integer"},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-            jobs: list[dict[str, Any]] = [job_summary(result) for result in results]
-            status_filter = request.GET.get("status")
-            if status_filter:
-                jobs = [job for job in jobs if job["status"] == status_filter]
-            return Response({"jobs": jobs, "total": len(jobs)})
-        except Exception as exc:
-            logger.exception("Error retrieving jobs")
-            return Response(
-                {"error": f"Database error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        results = DBTaskResult.objects.all().order_by("-enqueued_at")
+        limit = request.GET.get("limit")
+        if limit:
+            try:
+                results = results[: int(limit)]
+            except ValueError:
+                return Response(
+                    {"error": "limit must be an integer"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        jobs: list[dict[str, Any]] = [job_summary(result) for result in results]
+        status_filter = request.GET.get("status")
+        if status_filter:
+            jobs = [job for job in jobs if job["status"] == status_filter]
+        return Response({"jobs": jobs, "total": len(jobs)})
 
 
 class AdminJobDetailView(AgariPermissionMixin, APIView):
@@ -129,10 +106,7 @@ class AdminJobDetailView(AgariPermissionMixin, APIView):
     agari_permission = "system_admin_access"
 
     def _result(self, job_id: str):
-        try:
-            return _task_results().objects.filter(pk=job_id).first()
-        except Exception:  # invalid UUID or missing table
-            return None
+        return DBTaskResult.objects.filter(pk=parse_uuid(job_id)).first()
 
     def _not_found(self, job_id: str) -> Response:
         return Response(
@@ -140,31 +114,17 @@ class AdminJobDetailView(AgariPermissionMixin, APIView):
         )
 
     def get(self, request: Request, job_id: str) -> Response:
-        try:
-            result = self._result(job_id)
-            if result is None:
-                return self._not_found(job_id)
-            return Response(job_detail(result))
-        except Exception as exc:
-            logger.exception("Error retrieving job %s", job_id)
-            return Response(
-                {"error": f"Database error: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        result = self._result(job_id)
+        if result is None:
+            return self._not_found(job_id)
+        return Response(job_detail(result))
 
     def post(self, request: Request, job_id: str) -> Response:
         """Re-enqueue a failed or finished job with the same arguments."""
         result = self._result(job_id)
         if result is None:
             return self._not_found(job_id)
-        try:
-            new_task = requeue(result)
-        except Exception as exc:
-            logger.exception("Could not re-enqueue job %s", job_id)
-            return Response(
-                {"error": f"Could not re-enqueue job: {exc}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+        new_task = requeue(result)
         return Response(
             {
                 "message": "Job re-enqueued",

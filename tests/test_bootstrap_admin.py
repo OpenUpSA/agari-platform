@@ -149,3 +149,11 @@ def test_it_warns_when_the_registry_grants_are_missing():
 
     assert "run `manage.py sync_roles`" in output
     assert Group.objects.get(name=SYSTEM_ADMIN_GROUP).permissions.count() == 0
+
+
+def test_a_rerun_with_names_updates_them(roles_synced):
+    run("--email", "admin@example.org", "--name", "Ada", "--surname", "Lovelace")
+    run("--email", "admin@example.org", "--name", "Grace", "--surname", "Hopper")
+
+    user = User.objects.get(email="admin@example.org")
+    assert (user.name, user.surname) == ("Grace", "Hopper")
