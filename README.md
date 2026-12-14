@@ -150,28 +150,72 @@ Image, Helm chart, environment variables, RS256 keys and backups are covered in
 [docs/deployment.md](docs/deployment.md); the chart itself lives in
 `agari-stack/charts/`.
 
+### Images
+
+CI builds every image; nothing is built by hand, and staging and production run
+the same images.
+
+- Platform: push to `master` and the [image workflow](https://github.com/OpenUpSA/agari-platform/actions/workflows/image.yml)
+  publishes `ghcr.io/openupsa/agari-platform:<short hash>`.
+- Frontend: push to agari-frontend `main` and its `image` workflow publishes
+  `ghcr.io/openupsa/agari-frontend:v2-<short hash>`. The run summary prints the
+  image digest and the deploy commands. The chart's `agari-frontend.env.agariEnv`
+  (`staging` or `production`) decides which API the SPA calls.
+
+Wait for the workflows to go green. Treat a published tag as fixed: re-running a
+workflow for the same commit pushes a different image under the same tag, and
+nodes that already hold the tag keep their copy. Pin the frontend by digest
+(`v2-<hash>@sha256:<digest>`) as the run summary shows.
+
 ### Deploying to v2 staging
 
-1. Push to `master`. The [image workflow](https://github.com/OpenUpSA/agari-platform/actions/workflows/image.yml)
-   publishes `ghcr.io/openupsa/agari-platform:<short hash>`. Wait for it to go green.
-2. On the controller (`ssh ubuntu@k8s-controller.sanbi.ac.za`):
+1. On the controller (`ssh ubuntu@k8s-controller.sanbi.ac.za`):
 
    ```sh
    cd ~/agari-stack && git pull -q && helm dependency update charts/agari-stack >/dev/null
-   helm upgrade agari charts/agari-stack -n agari-staging-v2 \
-     --reuse-values --set agari-platform.image.tag=<hash> --wait --timeout 15m
+   helm upgrade agari charts/agari-stack -n agari-staging-v2 --reuse-values \
+     --set agari-platform.image.tag=<hash> \
+     --set agari-frontend.image.tag=v2-<hash>@sha256:<digest> --wait --timeout 15m
    ```
 
-   Migrations run before the new pods start.
-3. Check: `curl -s https://api-v2-staging.openup.org.za/info/health` and
+   Leave out whichever `--set` has not changed. Migrations run before the new
+   pods start.
+2. Check: `curl -s https://api-v2-staging.openup.org.za/info/health` and
    `kubectl -n agari-staging-v2 get pods`.
-4. Set `agari-platform.image.tag` in `agari-stack/values/staging.yaml` to the
-   new hash, so later config upgrades don't roll the image back.
+3. Pin the new tags in `agari-stack/values/staging.yaml`, so later config
+   upgrades don't roll the images back.
 
 Roll back with `helm -n agari-staging-v2 rollback agari <REVISION> --wait`
 (revisions: `helm -n agari-staging-v2 history agari`). Database migrations are
 not undone by a rollback. Optional UAT fixtures:
 `kubectl -n agari-staging-v2 exec deploy/agari-platform-web -c web -- python manage.py seed_uat_data --force`.
+
+### Deploying to v2 production
+
+Promote the tags that passed on staging; production never gets its own build.
+
+1. Pin the tags in `agari-stack/values/production-v2.yaml`, commit and push.
+2. On the controller:
+
+   ```sh
+   cd ~/agari-stack && git pull -q && helm dependency update charts/agari-stack >/dev/null
+   helm upgrade agari charts/agari-stack -n production-v2 \
+     --reuse-values -f values/production-v2.yaml --wait --timeout 15m
+   ```
+
+3. Check: `curl -s https://folio-ilifu.openup.org.za/info/health`,
+   `kubectl -n production-v2 get pods`, and that https://agari.openup.org.za/
+   loads.
+
+`--reuse-values` keeps the credentials stored in the release, so a routine
+upgrade needs no secrets file. The untracked `agari-production-v2-secrets.yaml`
+is only needed to install the release from scratch or to change a credential:
+add `-f <secrets file>` then. Never upgrade with `-f values/production-v2.yaml`
+alone: without `--reuse-values` or the secrets file the credentials fall back
+to the chart's public defaults.
+
+Roll back with `helm -n production-v2 rollback agari <REVISION> --wait`
+(revisions: `helm -n production-v2 history agari`). Migrations are not undone.
 
 ## Repository layout
 
