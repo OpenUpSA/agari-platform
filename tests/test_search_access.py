@@ -29,6 +29,7 @@ def test_reindex_requires_authentication(api):
     assert response.status_code == 401
 
 
+@pytest.mark.critical
 def test_a_strangers_search_excludes_private_projects(
     api, authenticate, plain_user, project, search
 ):
@@ -51,6 +52,7 @@ def test_a_strangers_search_excludes_private_projects(
     }
 
 
+@pytest.mark.critical
 def test_a_project_member_searches_their_private_project(
     api, authenticate, project_admin, project, search
 ):
@@ -62,6 +64,7 @@ def test_a_project_member_searches_their_private_project(
     assert str(project.pk) in str(search.search_body)
 
 
+@pytest.mark.critical
 def test_an_org_manager_searches_the_projects_of_their_org(
     api, authenticate, org_owner, project, search
 ):
@@ -73,6 +76,7 @@ def test_an_org_manager_searches_the_projects_of_their_org(
     assert str(project.pk) in str(search.search_body)
 
 
+@pytest.mark.critical
 def test_semi_private_records_stay_with_members_but_count_for_everyone(
     api, authenticate, plain_user, project, search
 ):
@@ -98,6 +102,7 @@ def test_semi_private_records_stay_with_members_but_count_for_everyone(
     assert str(published.pk) not in str(search.search_body), "top_hits returns rows"
 
 
+@pytest.mark.critical
 def test_a_contributor_searches_their_own_drafts_only(
     api, authenticate, project, user_factory, search
 ):
@@ -127,6 +132,7 @@ def test_a_contributor_searches_their_own_drafts_only(
     assert str(published.pk) in str(published_clause), "published rows come through here"
 
 
+@pytest.mark.critical
 def test_a_viewer_gets_no_draft_clause(api, authenticate, project, user_factory, search):
     viewer = user_factory("viewer@example.org")
     add_project_member(project, viewer, "project-viewer")

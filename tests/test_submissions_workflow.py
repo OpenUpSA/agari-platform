@@ -107,6 +107,7 @@ def submission(api, authenticate, contributor, base) -> Submission:
 # ---------------------------------------------------------------------------
 # Creating and listing
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_create_submission(api, authenticate, contributor, project, base, submission):
     assert submission.submission_name == "Batch 1"
     assert submission.status == SubmissionStatus.DRAFT
@@ -114,6 +115,7 @@ def test_create_submission(api, authenticate, contributor, project, base, submis
     assert submission.project_id == project.pk
 
 
+@pytest.mark.critical
 def test_create_submission_requires_a_name(api, authenticate, contributor, base):
     authenticate(contributor)
 
@@ -199,6 +201,7 @@ def test_rename_submission(api, authenticate, contributor, base, submission):
 # ---------------------------------------------------------------------------
 # Uploading
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_upload_tsv_and_fasta(api, writes, authenticate, contributor, submission, object_store):
     authenticate(contributor)
     url = f"{writes}/{submission.pk}/files"
@@ -349,6 +352,7 @@ def test_validate_conflicts_with_a_running_validation(
     assert submission.status == SubmissionStatus.VALIDATING
 
 
+@pytest.mark.critical
 def test_validate_and_worker_run_end_to_end(
     api, writes, authenticate, contributor, submission, object_store, search
 ):
@@ -455,6 +459,7 @@ def test_validate_and_worker_run_end_to_end(
     )
 
 
+@pytest.mark.critical
 def test_validate_records_schema_errors_instead_of_failing(
     api, writes, authenticate, contributor, submission, object_store
 ):
@@ -493,6 +498,7 @@ def test_validate_records_schema_errors_instead_of_failing(
     assert isolate.error
 
 
+@pytest.mark.critical
 def test_validate_flags_a_duplicate_isolate_id_within_the_tsv(
     api, writes, authenticate, contributor, submission, object_store, settings
 ):
@@ -531,6 +537,7 @@ def test_validate_flags_a_duplicate_isolate_id_within_the_tsv(
     assert Isolate.objects.get(submission=submission, tsv_row=3).status != IsolateStatus.ERROR
 
 
+@pytest.mark.critical
 def test_validate_reports_a_missing_fasta_header(
     api, writes, authenticate, contributor, submission, object_store
 ):
@@ -586,6 +593,7 @@ def test_validation_status_requires_authentication(api, project, user_factory):
     assert response.status_code == 401
 
 
+@pytest.mark.critical
 def test_validation_status_is_denied_for_viewers(
     api, authenticate, project, user_factory, writes, submission
 ):
@@ -623,6 +631,7 @@ def test_validation_status_on_a_fresh_draft_reports_no_isolates(
     assert response.data["error_count"] == 0
 
 
+@pytest.mark.critical
 def test_validation_status_surfaces_stored_errors_as_json(
     api, authenticate, contributor, writes, submission
 ):
@@ -725,6 +734,7 @@ def test_an_empty_tsv_reports_zero_isolates(
     assert submission.status == SubmissionStatus.ERROR
 
 
+@pytest.mark.critical
 def test_publish_refuses_an_unvalidated_submission(
     api, writes, authenticate, contributor, submission
 ):
@@ -736,6 +746,7 @@ def test_publish_refuses_an_unvalidated_submission(
     assert response.data["error"].startswith("Cannot publish: 0 of 0 isolates are ready")
 
 
+@pytest.mark.critical
 def test_publish_is_refused_when_one_isolate_failed(
     api, writes, authenticate, contributor, submission, object_store
 ):
@@ -770,6 +781,7 @@ def test_publish_is_refused_when_one_isolate_failed(
 # ---------------------------------------------------------------------------
 # Downloading
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_download_isolates_requires_ids(api, authenticate, contributor):
     authenticate(contributor)
 
@@ -779,6 +791,7 @@ def test_download_isolates_requires_ids(api, authenticate, contributor):
     assert response.data == {"error": "isolates list is required"}
 
 
+@pytest.mark.critical
 def test_download_isolates_only_returns_published_rows(
     api, authenticate, contributor, submission, object_store
 ):
@@ -797,12 +810,14 @@ def test_download_isolates_only_returns_published_rows(
     assert response.data == {"error": "No valid isolates found"}
 
 
+@pytest.mark.critical
 def test_download_isolates_requires_authentication(api):
     response = api.post("/download/isolates", {"isolates": []}, format="json")
 
     assert response.status_code == 401
 
 
+@pytest.mark.critical
 def test_download_query_uses_the_search_index(api, authenticate, contributor, search):
     authenticate(contributor)
     search.search_response = {
@@ -894,6 +909,7 @@ def test_a_system_admin_may_drive_the_whole_workflow(
     assert submission.user_id == system_admin.pk
 
 
+@pytest.mark.critical
 def test_a_stranger_cannot_open_a_submission(api, authenticate, plain_user, project, writes):
     from apps.submissions.models import Submission as SubmissionModel
 
@@ -908,6 +924,7 @@ def test_a_stranger_cannot_open_a_submission(api, authenticate, plain_user, proj
     assert response.status_code != 200
 
 
+@pytest.mark.critical
 def test_anonymous_callers_are_rejected(api, project, writes):
     response = api.get(f"{writes}/{uuid.uuid4()}/isolates")
 

@@ -91,6 +91,7 @@ def test_plain_user_fails_global_admin_permissions(plain_user):
 # ---------------------------------------------------------------------------
 # Public projects
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_any_authenticated_user_can_view_public_project_submissions(plain_user, project):
     project.privacy = Privacy.PUBLIC
     project.save(update_fields=["privacy"])
@@ -112,6 +113,7 @@ def test_public_project_shortcut_only_applies_to_viewing_submissions(
     assert not has_permission(plain_user, permission, project)
 
 
+@pytest.mark.critical
 def test_private_project_hides_submissions_from_strangers(plain_user, project):
     assert not has_permission(plain_user, "view_project_submissions", project)
 
@@ -133,6 +135,7 @@ def test_private_project_hides_submissions_from_strangers(plain_user, project):
         (OrgRole.PARTIAL, "view_studies", False),
     ],
 )
+@pytest.mark.critical
 def test_org_role_grants(organisation, project, user_factory, org_role, permission, expected):
     member = user_factory(f"{org_role}@example.org")
     add_org_member(organisation, member, org_role)
@@ -144,6 +147,7 @@ def test_org_role_grants(organisation, project, user_factory, org_role, permissi
     assert decision.granted is expected
 
 
+@pytest.mark.critical
 def test_org_role_only_counts_inside_its_own_organisation(organisation, project, user_factory):
     other = Organisation.objects.create(name="Elsewhere")
     member = user_factory("elsewhere@example.org")
@@ -155,6 +159,7 @@ def test_org_role_only_counts_inside_its_own_organisation(organisation, project,
     assert not has_permission(member, "upload_submission", project)
 
 
+@pytest.mark.critical
 def test_soft_deleted_org_membership_grants_nothing(organisation, user_factory):
     member = user_factory("removed@example.org")
     membership = add_org_member(organisation, member, OrgRole.OWNER)
@@ -192,6 +197,7 @@ def test_org_role_without_a_resource_matches_any_organisation(organisation, user
         (ProjectRole.VIEWER, "publish_submission", False),
     ],
 )
+@pytest.mark.critical
 def test_project_membership_grants(project, user_factory, project_role, permission, expected):
     member = user_factory(f"{project_role}@example.org")
     add_project_member(project, member, project_role)
@@ -210,6 +216,7 @@ def test_project_role_only_counts_inside_its_own_project(project, pathogen, user
     assert not has_permission(member, "upload_submission", project)
 
 
+@pytest.mark.critical
 def test_soft_deleted_project_membership_grants_nothing(project, user_factory):
     member = user_factory("ex-member@example.org")
     membership = add_project_member(project, member, ProjectRole.ADMIN)
@@ -304,6 +311,7 @@ def test_roles_for_is_registry_ordered(organisation, user_factory):
     assert roles_for(user) == ["agari-org-viewer", "attr-project-admin"]
 
 
+@pytest.mark.critical
 def test_roles_for_is_empty_for_a_stranger(plain_user, organisation, project):
     assert roles_for(plain_user, organisation, project) == []
 
@@ -339,6 +347,7 @@ def test_accessible_project_ids_includes_direct_memberships(project, project_adm
     assert accessible_project_ids(project_admin) == [str(project.pk)]
 
 
+@pytest.mark.critical
 def test_accessible_project_ids_is_empty_for_a_stranger(plain_user, project):
     # Public projects are *not* listed here: the search filter adds the open
     # visibilities separately, so the two mechanisms stay independent.
