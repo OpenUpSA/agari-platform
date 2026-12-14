@@ -11,6 +11,9 @@ from unfold.admin import ModelAdmin
 from unfold.contrib.filters.admin import RangeDateFilter, RelatedDropdownFilter
 from unfold.decorators import display
 
+from apps.core.admin_links import changelist_link, count_subquery
+from apps.submissions.models import Isolate, Submission
+
 from .models import User
 
 
@@ -78,6 +81,8 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         "show_staff",
         "show_system_admin",
         "display_memberships",
+        "display_submissions",
+        "display_isolates",
         "last_seen_at",
     )
     list_filter = (
@@ -141,7 +146,21 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         return (
             User.all_objects.select_related("primary_organisation")
             .prefetch_related("groups", "organisation_memberships__organisation")
-            .annotate(_memberships=Count("organisation_memberships", distinct=True))
+            .annotate(
+                _memberships=Count("organisation_memberships", distinct=True),
+                _submissions=count_subquery(Submission.objects.all(), "pk", "user"),
+                _isolates=count_subquery(Isolate.objects.all(), "pk", "submission__user"),
+            )
+        )
+
+    @display(description=_("Submissions uploaded"))
+    def display_submissions(self, obj) -> str:
+        return changelist_link("submissions.submission", obj._submissions, user__id__exact=obj.pk)
+
+    @display(description=_("Isolates uploaded"))
+    def display_isolates(self, obj) -> str:
+        return changelist_link(
+            "submissions.isolate", obj._isolates, submission__user__id__exact=obj.pk
         )
 
     @display(description=_("Name"), ordering="name")

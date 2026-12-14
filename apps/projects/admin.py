@@ -15,7 +15,9 @@ from unfold.admin import ModelAdmin, TabularInline
 from unfold.contrib.filters.admin import ChoicesDropdownFilter, RelatedDropdownFilter
 from unfold.decorators import display
 
+from apps.core.admin_links import changelist_link, count_subquery
 from apps.core.enums import Privacy, ProjectRole
+from apps.submissions.models import Isolate, Submission
 
 from .models import Project, ProjectMembership
 
@@ -38,6 +40,8 @@ class ProjectAdmin(ModelAdmin):
         "display_pathogen",
         "display_privacy",
         "display_members",
+        "display_submissions",
+        "display_isolates",
         "display_owner",
         "deleted_at",
     )
@@ -60,7 +64,9 @@ class ProjectAdmin(ModelAdmin):
         return Project.all_objects.select_related("organisation", "pathogen", "user").annotate(
             _members=Count(
                 "memberships", filter=Q(memberships__deleted_at__isnull=True), distinct=True
-            )
+            ),
+            _submissions=count_subquery(Submission.objects.all(), "pk", "project"),
+            _isolates=count_subquery(Isolate.objects.all(), "pk", "submission__project"),
         )
 
     @display(description=_("Organisation"))
@@ -85,6 +91,18 @@ class ProjectAdmin(ModelAdmin):
     @display(description=_("Members"), ordering="_members")
     def display_members(self, obj: Project) -> int:
         return obj._members
+
+    @display(description=_("Submissions"))
+    def display_submissions(self, obj) -> str:
+        return changelist_link(
+            "submissions.submission", obj._submissions, project__id__exact=obj.pk
+        )
+
+    @display(description=_("Isolates"))
+    def display_isolates(self, obj) -> str:
+        return changelist_link(
+            "submissions.isolate", obj._isolates, submission__project__id__exact=obj.pk
+        )
 
     @display(description=_("Created by"))
     def display_owner(self, obj: Project) -> str:
