@@ -568,6 +568,11 @@ UNFOLD = {
                         "link": "/admin/django_tasks_database/dbtaskresult/",
                     },
                     {
+                        "title": "Worker load",
+                        "icon": "monitoring",
+                        "link": "/admin/django_tasks_database/dbtaskresult/worker-load/",
+                    },
+                    {
                         "title": "Activity log",
                         "icon": "history",
                         "link": "/admin/activity/activitylog/",

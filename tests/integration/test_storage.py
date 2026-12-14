@@ -83,7 +83,7 @@ def test_deleting_an_absent_object_is_not_an_error(live_storage):
     live_storage.delete_object(uuid.uuid4())
 
 
-def test_storage_orphans_lists_objects_no_row_refers_to(live_storage, project):
+def test_delete_orphans_removes_objects_no_row_refers_to(live_storage, project):
     submission = Submission.objects.create(project=project, submission_name="S")
     known, orphan = uuid.uuid4(), uuid.uuid4()
     for key in (known, orphan):
@@ -98,7 +98,9 @@ def test_storage_orphans_lists_objects_no_row_refers_to(live_storage, project):
     out = StringIO()
 
     # Everything is younger than the default day; a negative age lists all.
-    call_command("storage_orphans", "--min-age-hours", "-1", stdout=out)
+    call_command("delete_orphans", "--min-age-hours", "-1", stdout=out)
 
     assert str(orphan) in out.getvalue()
     assert str(known) not in out.getvalue()
+    assert not live_storage.object_exists(orphan)
+    assert live_storage.object_exists(known)

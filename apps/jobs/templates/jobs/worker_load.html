@@ -1,0 +1,138 @@
+{% extends "admin/base.html" %}
+{% load unfold %}
+
+{% comment %}
+Worker load: only the sequence-validation task (apps.jobs.load). The numbers
+and charts refresh every 5 seconds from this page's ?format=json.
+{% endcomment %}
+
+{% block title %}{{ title }} | {{ site_title|default:"Django site admin" }}{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div id="worker-load" data-window="{{ load.window }}">
+    <div class="flex flex-row items-center gap-4 mb-6">
+        <div>
+            {% component "unfold/components/title.html" %}Sequence validation{% endcomponent %}
+            {% component "unfold/components/text.html" with class="text-subtle" %}
+                The Biopython FASTA split and sequence checks only (search indexing is not included).
+                Updated <span data-generated>{{ load.generated_at }}</span>, every 5 seconds.
+            {% endcomponent %}
+        </div>
+        <div class="flex flex-row gap-4 ml-auto text-sm">
+            {% for w in windows %}
+                <a href="?window={{ w }}" class="{% if w == load.window %}font-semibold text-primary-600{% else %}underline{% endif %}">Last {{ w }}</a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="grid gap-6 mb-8 md:grid-cols-2 lg:grid-cols-3">
+        {% for card in load.cards %}
+            {% component "unfold/components/card.html" with title=card.title %}
+                <div class="text-3xl font-semibold" data-card-value="{{ card.key }}">{{ card.value }}</div>
+                <div class="mt-1 text-sm text-subtle" data-card-footer="{{ card.key }}">{{ card.footer }}</div>
+            {% endcomponent %}
+        {% endfor %}
+    </div>
+
+    <div class="grid gap-6 mb-8 lg:grid-cols-2">
+        {% component "unfold/components/card.html" with title="Isolates finished" description="per chart interval" %}
+            {% component "unfold/components/chart/line.html" with data=isolates_chart height=280 class="chart-isolates" %}{% endcomponent %}
+        {% endcomponent %}
+        {% component "unfold/components/card.html" with title="Tasks finished and failed" description="per chart interval; failed in red" %}
+            {% component "unfold/components/chart/bar.html" with data=tasks_chart height=280 class="chart-tasks" %}{% endcomponent %}
+        {% endcomponent %}
+    </div>
+
+    {% component "unfold/components/card.html" with title="Recent failures" %}
+        <table class="w-full text-sm" data-failures>
+            <thead>
+                <tr><th class="text-left">Finished</th><th class="text-left">Error</th><th class="text-left">Submission</th><th class="text-left">Isolates</th><th class="text-left">Task</th></tr>
+            </thead>
+            <tbody>
+                {% for f in load.failures %}
+                    <tr>
+                        <td>{{ f.finished_at }}</td><td class="text-red-600">{{ f.error }}</td><td>{{ f.submission_id }}</td><td>{{ f.isolates }}</td>
+                        <td><a class="underline" href="../{{ f.id }}/change/">open</a></td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="text-subtle">No failed validation tasks.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% endcomponent %}
+</div>
+
+<script>
+(() => {
+    const root = document.getElementById("worker-load");
+    const url = `?window=${encodeURIComponent(root.dataset.window)}&format=json`;
+    const cssColour = (value) => {
+        const match = /^var\((.*)\)$/.exec(value || "");
+        return match ? getComputedStyle(document.documentElement).getPropertyValue(match[1]).trim() : value;
+    };
+    const updateChart = (selector, data) => {
+        const canvas = root.querySelector(`${selector} canvas`);
+        const chart = canvas && window.Chart && Chart.getChart(canvas);
+        if (!chart) return;
+        chart.data.labels = data.labels;
+        data.datasets.forEach((dataset, i) => {
+            if (!chart.data.datasets[i]) return;
+            chart.data.datasets[i].data = dataset.data;
+            chart.data.datasets[i].backgroundColor = cssColour(dataset.backgroundColor);
+            if (dataset.borderColor) chart.data.datasets[i].borderColor = cssColour(dataset.borderColor);
+        });
+        chart.update("none");
+    };
+    const cell = (text, cls) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (cls) td.className = cls;
+        return td;
+    };
+    const refresh = async () => {
+        let load;
+        try {
+            const response = await fetch(url, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+            if (!response.ok) return;
+            load = await response.json();
+        } catch (error) {
+            return;
+        }
+        root.querySelector("[data-generated]").textContent = load.generated_at;
+        for (const card of load.cards) {
+            const value = root.querySelector(`[data-card-value="${card.key}"]`);
+            const footer = root.querySelector(`[data-card-footer="${card.key}"]`);
+            if (value) value.textContent = card.value;
+            if (footer) footer.textContent = card.footer;
+        }
+        updateChart(".chart-isolates", load.charts.isolates);
+        updateChart(".chart-tasks", load.charts.tasks);
+        const body = root.querySelector("[data-failures] tbody");
+        body.replaceChildren();
+        if (!load.failures.length) {
+            const row = document.createElement("tr");
+            const td = cell("No failed validation tasks.", "text-subtle");
+            td.colSpan = 5;
+            row.append(td);
+            body.append(row);
+        }
+        for (const f of load.failures) {
+            const row = document.createElement("tr");
+            const link = document.createElement("a");
+            link.className = "underline";
+            link.href = `../${encodeURIComponent(f.id)}/change/`;
+            link.textContent = "open";
+            const linkCell = document.createElement("td");
+            linkCell.append(link);
+            row.append(cell(f.finished_at), cell(f.error, "text-red-600"), cell(f.submission_id), cell(String(f.isolates)), linkCell);
+            body.append(row);
+        }
+    };
+    setInterval(refresh, 5000);
+})();
+</script>
+{% endblock %}

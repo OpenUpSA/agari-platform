@@ -13,7 +13,13 @@ before our app configs are ready — see :func:`register_task_admin`.
 
 from __future__ import annotations
 
+import json
+
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
+from django.template.response import TemplateResponse
+from django.urls import path
 from django.utils.html import format_html
 from django_tasks_db.admin import DBTaskResultAdmin as UpstreamDBTaskResultAdmin
 from django_tasks_db.models import DBTaskResult
@@ -21,6 +27,7 @@ from unfold.admin import ModelAdmin
 from unfold.decorators import action, display
 
 from .compat import job_payload, requeue, status_to_legacy
+from .load import WINDOWS, worker_load
 
 
 class DBTaskResultAdmin(UpstreamDBTaskResultAdmin, ModelAdmin):
@@ -35,6 +42,40 @@ class DBTaskResultAdmin(UpstreamDBTaskResultAdmin, ModelAdmin):
     search_fields = ("id", "task_path")
     ordering = ("-enqueued_at",)
     actions = ("requeue_jobs", "delete_finished_jobs")
+
+    def get_urls(self):
+        return [
+            path(
+                "worker-load/",
+                self.admin_site.admin_view(self.worker_load_view),
+                name="django_tasks_database_dbtaskresult_worker_load",
+            ),
+            *super().get_urls(),
+        ]
+
+    def worker_load_view(self, request):
+        """Live load of the sequence-validation work (see :mod:`apps.jobs.load`).
+
+        ``?format=json`` returns the same data for the page's 5-second refresh.
+        """
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        load = worker_load(request.GET.get("window", ""))
+        if request.GET.get("format") == "json":
+            return JsonResponse(load)
+        return TemplateResponse(
+            request,
+            "jobs/worker_load.html",
+            {
+                **self.admin_site.each_context(request),
+                "title": "Worker load",
+                "opts": self.model._meta,
+                "load": load,
+                "windows": list(WINDOWS),
+                "isolates_chart": json.dumps(load["charts"]["isolates"]),
+                "tasks_chart": json.dumps(load["charts"]["tasks"]),
+            },
+        )
 
     def get_readonly_fields(self, request, obj=None):
         return [
