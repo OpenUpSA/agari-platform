@@ -10,7 +10,7 @@ authors = [{ name = "OpenUp" }]
 # Runtime dependencies are pinned to the versions exercised by `uv.lock`.
 # Bump with `uv lock --upgrade-package <name>` and re-run the test suite.
 dependencies = [
-    "django==6.1.1",
+    "django==6.1.4",
     "django-environ==0.14.0",
     "django-unfold==0.108.0",
     "django-filter==26.1",
