@@ -106,6 +106,7 @@ def partial_member(project, organisation, user_factory) -> User:
 # ---------------------------------------------------------------------------
 # project visibility
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_a_partial_member_sees_only_the_projects_they_were_invited_to(
     api, authenticate, project, private_b, partial_member
 ):
@@ -119,6 +120,7 @@ def test_a_partial_member_sees_only_the_projects_they_were_invited_to(
     assert api.get(f"/projects/{project.pk}").status_code == 200
 
 
+@pytest.mark.critical
 def test_a_removed_member_loses_the_organisations_private_projects(
     api, authenticate, organisation, project, user_factory
 ):
@@ -164,6 +166,7 @@ def _ids(submission: Submission) -> list[str]:
     return [str(pk) for pk in submission.isolates.values_list("pk", flat=True)]
 
 
+@pytest.mark.critical
 def test_a_stranger_cannot_download_a_private_projects_isolates(
     api, authenticate, plain_user, published, object_store
 ):
@@ -175,6 +178,7 @@ def test_a_stranger_cannot_download_a_private_projects_isolates(
     assert "tsv_data" not in response.json()
 
 
+@pytest.mark.critical
 def test_a_partial_member_cannot_download_another_private_project(
     api, authenticate, private_b, partial_member, object_store
 ):
@@ -186,6 +190,7 @@ def test_a_partial_member_cannot_download_another_private_project(
     assert response.status_code == 404
 
 
+@pytest.mark.critical
 def test_a_member_downloads_their_projects_isolates(
     api, authenticate, project_admin, published, object_store
 ):
@@ -197,6 +202,7 @@ def test_a_member_downloads_their_projects_isolates(
     assert len(response.json()["download_links"]) == 1
 
 
+@pytest.mark.critical
 def test_anyone_signed_in_downloads_a_public_projects_isolates(
     api, authenticate, plain_user, project, published, object_store
 ):
@@ -209,6 +215,7 @@ def test_anyone_signed_in_downloads_a_public_projects_isolates(
     assert response.status_code == 200
 
 
+@pytest.mark.critical
 def test_a_mixed_request_returns_only_what_the_caller_may_read(
     api, authenticate, plain_user, organisation, pathogen, published, object_store
 ):
@@ -262,6 +269,7 @@ def test_a_non_member_sees_no_unpublished_submission(
     assert api.get(f"{base}/submissions/{hidden.pk}/isolates/{pk}").status_code == 404
 
 
+@pytest.mark.critical
 def test_a_non_member_sees_only_the_published_isolates_of_a_published_submission(
     api, authenticate, plain_user, public_project
 ):
@@ -304,6 +312,7 @@ def _doc(submission: Submission, status: str | None = None) -> dict[str, Any]:
     }
 
 
+@pytest.mark.critical
 def test_search_admits_only_published_documents_to_outsiders(
     plain_user, organisation, pathogen, project
 ):

@@ -100,6 +100,7 @@ def test_a_system_admin_may_still_use_the_magic_link_tool(api, authenticate, sys
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.critical
 def test_the_login_screen_gets_a_link_by_email_only(api, user_factory):
     user = user_factory("member@example.org")
 
@@ -114,6 +115,7 @@ def test_the_login_screen_gets_a_link_by_email_only(api, user_factory):
     assert link.startswith(f"{FRONTEND}?")
 
 
+@pytest.mark.critical
 def test_the_mailed_link_signs_its_owner_in(api, user_factory):
     user = user_factory("owner-of-inbox@example.org")
     api.post(SIGN_IN_LINK, {"email": user.email})
@@ -128,6 +130,7 @@ def test_the_mailed_link_signs_its_owner_in(api, user_factory):
     assert response.json()["email"] == user.email
 
 
+@pytest.mark.critical
 def test_the_link_ignores_a_caller_supplied_redirect(api, user_factory):
     user = user_factory("redirected@example.org")
 
@@ -137,6 +140,7 @@ def test_the_link_ignores_a_caller_supplied_redirect(api, user_factory):
     assert link.startswith(f"{FRONTEND}?")
 
 
+@pytest.mark.critical
 def test_an_unknown_address_gets_no_account_and_no_mail(api):
     from apps.accounts.models import User
 
@@ -148,6 +152,7 @@ def test_an_unknown_address_gets_no_account_and_no_mail(api):
     assert mail.outbox == []
 
 
+@pytest.mark.critical
 def test_a_disabled_account_gets_no_link(api, user_factory):
     user_factory("disabled@example.org", is_active=False)
 
@@ -161,6 +166,7 @@ def test_an_email_is_required(api):
     assert api.post(SIGN_IN_LINK, {}).status_code == 400
 
 
+@pytest.mark.critical
 def test_one_inbox_cannot_be_flooded(api, user_factory, monkeypatch):
     monkeypatch.setattr(SignInLinkThrottle, "THROTTLE_RATES", {"sign_in_link": "2/hour"})
     user_factory("flooded@example.org")

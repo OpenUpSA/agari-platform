@@ -37,6 +37,7 @@ def test_the_printed_link_opens_the_admin(system_admin, settings):
     assert browser.get("/admin/").status_code == 200
 
 
+@pytest.mark.critical
 def test_the_link_works_once(system_admin):
     link, _ = run(system_admin.email)
     assert Client().post("/admin/sign-in", {"code": _code(link)}).status_code == 302
@@ -49,6 +50,7 @@ def test_a_non_staff_account_gets_no_admin_link(plain_user):
         run(plain_user.email)
 
 
+@pytest.mark.critical
 def test_app_links_work_for_any_active_account(plain_user, settings):
     settings.FRONTEND_URL = "https://agari.example.org"
     link, _ = run(plain_user.email, "--app")
