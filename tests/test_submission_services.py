@@ -21,6 +21,7 @@ def submission(project, plain_user):
     return Submission.objects.create(project=project, submission_name="S", user=plain_user)
 
 
+@pytest.mark.critical
 def test_anonymous_callers_see_no_drafts_and_may_not_upload(project):
     assert services.sees_all_drafts(project, AnonymousUser()) is False
     assert services.may_upload(project, AnonymousUser()) is False
@@ -37,6 +38,7 @@ def test_system_admins_and_org_managers_see_all_drafts(project, system_admin, us
     assert not services.sees_all_drafts(project, viewer)
 
 
+@pytest.mark.critical
 def test_readers_who_cannot_edit_see_published_isolates_only(submission, user_factory):
     Isolate.objects.create(submission=submission, isolate_id="A", status=IsolateStatus.PUBLISHED)
     Isolate.objects.create(submission=submission, isolate_id="B", status=IsolateStatus.VALIDATED)
@@ -58,6 +60,7 @@ def test_a_file_summary_names_its_isolate(submission):
     assert services.file_summary(part)["isolate_id"] == str(isolate.pk)
 
 
+@pytest.mark.critical
 def test_parse_tsv_reports_a_pathogen_without_a_schema(submission):
     Pathogen.objects.filter(pk=submission.project.pathogen_id).update(schema=None)
     submission.project.pathogen.refresh_from_db()

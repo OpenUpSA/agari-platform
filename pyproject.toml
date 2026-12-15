@@ -97,6 +97,11 @@ DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py", "*_test.py"]
 addopts = "-ra --strict-markers"
 testpaths = ["tests"]
+markers = [
+    # The AGARI Critical UAT records (see CRITICAL-UAT.md): the backend
+    # guarantees a client signs off on. Run just these with `pytest -m critical`.
+    "critical: backend coverage for a Critical UAT record",
+]
 filterwarnings = [
     # django-unfold 0.108 overrides get_action_choices() without the
     # action_location kwarg Django 6.1 added; still unfixed upstream (main,

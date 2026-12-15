@@ -29,6 +29,7 @@ def _org_invite(api, organisation, invitee, role=OrgRole.VIEWER.value):
 # ---------------------------------------------------------------------------
 # GET/DELETE /invites/organisation/<org_id>[/<user_id>]
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_organisation_invites_are_listed_and_revoked(
     api, authenticate, org_owner, organisation, user_factory
 ):
@@ -125,6 +126,7 @@ def test_an_invite_to_a_deleted_organisation_is_revoked(api, organisation, plain
     assert invitation.status == InvitationStatus.REVOKED
 
 
+@pytest.mark.critical
 def test_accepting_a_project_invite_keeps_an_existing_organisation_role(
     api, project, organisation, user_factory
 ):
@@ -143,6 +145,7 @@ def test_accepting_a_project_invite_keeps_an_existing_organisation_role(
     ).exists()
 
 
+@pytest.mark.critical
 def test_accepting_an_ownership_transfer_keeps_the_old_owner_as_admin(
     api, authenticate, org_owner, organisation, user_factory
 ):
@@ -301,6 +304,7 @@ def test_accepting_leaves_other_peoples_invites_alone(api, project, user_factory
     assert api.post(f"/invites/project/{bob_token}/accept").status_code == 200
 
 
+@pytest.mark.critical
 def test_accepting_revokes_the_invitees_other_links(api, project, plain_user):
     older, older_token = _project_invitation(project, plain_user)
     # A second live link for the same person (the issuer normally prevents it).

@@ -48,6 +48,7 @@ def test_a_refresh_grant_needs_a_refresh_token(api):
     assert response.json()["error"] == "invalid_request"
 
 
+@pytest.mark.critical
 def test_a_disabled_account_cannot_refresh_over_oidc(api, plain_user):
     refresh = str(AgariRefreshToken.for_user(plain_user))
     plain_user.is_active = False
@@ -99,6 +100,7 @@ def test_the_legacy_refresh_refuses_garbage(api):
     assert response.status_code == 401
 
 
+@pytest.mark.critical
 def test_the_legacy_refresh_refuses_a_disabled_account(api, plain_user):
     refresh = str(AgariRefreshToken.for_user(plain_user))
     plain_user.is_active = False
@@ -155,6 +157,7 @@ def test_a_sign_in_link_request_with_a_list_body_needs_an_email(api):
 # ---------------------------------------------------------------------------
 # passwords do not exist
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_no_password_can_be_set_or_used(plain_user):
     plain_user.set_password("hunter22")
 

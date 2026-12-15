@@ -107,6 +107,7 @@ def viewer(project, user_factory):
 # ---------------------------------------------------------------------------
 # Draft visibility
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_a_contributor_sees_only_their_own_drafts(
     api, authenticate, contributor, base, submission, other_submission
 ):
@@ -120,6 +121,7 @@ def test_a_contributor_sees_only_their_own_drafts(
     assert api.get(f"{base}/{other_submission.pk}").status_code == 404
 
 
+@pytest.mark.critical
 def test_a_contributor_cannot_touch_someone_elses_draft(
     api, authenticate, contributor, base, writes, other_submission
 ):
@@ -134,6 +136,7 @@ def test_a_contributor_cannot_touch_someone_elses_draft(
     assert Submission.objects.filter(pk=pk, submission_name="Colleague batch").exists()
 
 
+@pytest.mark.critical
 def test_a_viewer_sees_no_drafts(api, authenticate, viewer, base, writes, submission):
     """UAT RBAC matrix: a Viewer sees published data only."""
     authenticate(viewer)
@@ -145,6 +148,7 @@ def test_a_viewer_sees_no_drafts(api, authenticate, viewer, base, writes, submis
     assert api.get(f"{writes}/{submission.pk}/isolates").status_code == 404
 
 
+@pytest.mark.critical
 def test_a_viewer_sees_published_submissions(api, authenticate, viewer, base, submission):
     _make_published(submission)
     authenticate(viewer)
@@ -153,6 +157,7 @@ def test_a_viewer_sees_published_submissions(api, authenticate, viewer, base, su
     assert api.get(f"{base}/{submission.pk}").status_code == 200
 
 
+@pytest.mark.critical
 def test_a_project_admin_sees_and_publishes_any_draft(
     api, authenticate, project_admin, base, other_submission
 ):
@@ -162,6 +167,7 @@ def test_a_project_admin_sees_and_publishes_any_draft(
     assert api.get(f"{base}/{other_submission.pk}").status_code == 200
 
 
+@pytest.mark.critical
 def test_an_org_contributor_lists_their_own_submissions(
     api, authenticate, organisation, base, user_factory, submission
 ):
@@ -180,6 +186,7 @@ def test_an_org_contributor_lists_their_own_submissions(
     assert _names(listing) == ["Org batch"], "their own draft, not the contributor's"
 
 
+@pytest.mark.critical
 def test_an_org_manager_sees_drafts_of_an_org_project(
     api, authenticate, org_owner, base, submission
 ):
@@ -192,6 +199,7 @@ def test_an_org_manager_sees_drafts_of_an_org_project(
     assert _names(response) == ["Batch 1"]
 
 
+@pytest.mark.critical
 def test_a_stranger_sees_nothing_on_a_private_project(
     api, authenticate, plain_user, base, submission
 ):
@@ -205,6 +213,7 @@ def test_a_stranger_sees_nothing_on_a_private_project(
     assert detail.status_code == 403
 
 
+@pytest.mark.critical
 def test_a_public_project_shares_published_work_but_keeps_drafts_private(
     api, authenticate, contributor, plain_user, project, base, submission
 ):
@@ -230,6 +239,7 @@ def test_a_public_project_shares_published_work_but_keeps_drafts_private(
 # ---------------------------------------------------------------------------
 # DELETE
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_a_contributor_can_delete_their_own_draft(
     api, authenticate, contributor, base, submission, search
 ):
@@ -242,6 +252,7 @@ def test_a_contributor_can_delete_their_own_draft(
     assert not Submission.objects.filter(pk=submission.pk).exists()
 
 
+@pytest.mark.critical
 def test_a_contributor_cannot_delete_a_colleagues_draft(
     api, authenticate, contributor, base, other_submission, search
 ):
@@ -255,6 +266,7 @@ def test_a_contributor_cannot_delete_a_colleagues_draft(
     assert Submission.objects.filter(pk=other_submission.pk).exists()
 
 
+@pytest.mark.critical
 def test_a_project_admin_can_delete_any_draft(
     api, authenticate, project_admin, base, submission, search
 ):
@@ -266,6 +278,7 @@ def test_a_project_admin_can_delete_any_draft(
     assert not Submission.objects.filter(pk=submission.pk).exists()
 
 
+@pytest.mark.critical
 def test_a_viewer_cannot_delete_a_draft(api, authenticate, viewer, base, submission):
     authenticate(viewer)
 
@@ -290,6 +303,7 @@ def test_a_stranger_cannot_delete_from_a_private_project(
 # ---------------------------------------------------------------------------
 # unpublish
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_a_contributor_can_unpublish_their_submission(
     api, authenticate, contributor, writes, submission, search
 ):
@@ -319,6 +333,7 @@ def test_a_project_admin_can_unpublish_any_submission(
     assert "2 isolates reverted" in response.data["message"]
 
 
+@pytest.mark.critical
 def test_a_viewer_cannot_unpublish(api, authenticate, viewer, writes, submission, search):
     _make_published(submission)
     authenticate(viewer)
@@ -340,6 +355,7 @@ def test_a_stranger_cannot_unpublish(api, authenticate, plain_user, writes, subm
     assert Isolate.objects.filter(submission=submission, status=IsolateStatus.PUBLISHED).exists()
 
 
+@pytest.mark.critical
 def test_a_contributor_cannot_unpublish_a_colleagues_submission(
     api, authenticate, contributor, writes, other_submission, search
 ):
@@ -360,6 +376,7 @@ def test_a_contributor_cannot_unpublish_a_colleagues_submission(
 # ---------------------------------------------------------------------------
 # Semi-private projects
 # ---------------------------------------------------------------------------
+@pytest.mark.critical
 def test_a_semi_private_project_hides_submissions_from_strangers(
     api, authenticate, plain_user, project, base, submission
 ):
@@ -374,6 +391,7 @@ def test_a_semi_private_project_hides_submissions_from_strangers(
     assert response.data["error"] == "Permission denied"
 
 
+@pytest.mark.critical
 def test_members_use_a_semi_private_project_exactly_like_a_private_one(
     api, authenticate, contributor, project, base, submission
 ):
@@ -389,6 +407,7 @@ def test_members_use_a_semi_private_project_exactly_like_a_private_one(
     assert detail.status_code == 200
 
 
+@pytest.mark.critical
 def test_a_semi_private_project_is_for_members_only(
     api, authenticate, project, plain_user, project_admin
 ):
