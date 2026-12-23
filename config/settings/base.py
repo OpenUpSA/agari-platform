@@ -620,5 +620,10 @@ LOGGING = {
     "loggers": {
         "django.db.backends": {"level": "WARNING", "handlers": ["console"], "propagate": False},
         "apps": {"level": LOG_LEVEL, "handlers": ["console"], "propagate": False},
+        # Bots and stale DNS send requests with other sites' Host headers. Each
+        # one is logged at ERROR, and Django's default ``django`` logger would
+        # email every one of them to ADMINS. Keep them in the console log but
+        # never mail them.
+        "django.security.DisallowedHost": {"handlers": ["console"], "propagate": False},
     },
 }
